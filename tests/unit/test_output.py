@@ -132,7 +132,9 @@ def test_foreign_file_triggers_disambiguation(layout: OutputLayout) -> None:
     plan = plan_pair(layout, "Doc", "src", overwrite=True)
     assert plan.stem.startswith("Doc_") and plan.action == "write"
     assert plan.notes
-    assert (layout.converted / "Doc.md").read_text(encoding="utf-8") == "my own notes, not from pdfmd"
+    assert (layout.converted / "Doc.md").read_text(
+        encoding="utf-8"
+    ) == "my own notes, not from pdfmd"
 
 
 def test_foreign_files_on_both_names_raise(layout: OutputLayout) -> None:

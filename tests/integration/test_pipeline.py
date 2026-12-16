@@ -62,7 +62,9 @@ def test_failures_do_not_stop_batch_and_keep_completed_output(out_dir: Path) -> 
     ]
     failed = summary.results[1]
     assert failed.failure_stage == FailureStage.CONVERSION and failed.converted_path is None
-    assert failed.report_path and "Processing failed" in failed.report_path.read_text(encoding="utf-8")
+    assert failed.report_path and "Processing failed" in failed.report_path.read_text(
+        encoding="utf-8"
+    )
     assert not (out_dir / "converted" / "corrupted.md").exists()
     assert (out_dir / "converted" / "sample.md").exists()
     assert exit_code_for(summary) == 1
@@ -106,7 +108,9 @@ def test_duplicate_names_in_batch(tmp_path: Path, out_dir: Path) -> None:
 
 def test_existing_output_protected_and_overwrite(out_dir: Path) -> None:
     first = run(out_dir, [src(FIX / "sample.pdf")]).results[0]
-    first.converted_path.write_text(first.converted_path.read_text(encoding="utf-8") + "\nMANUAL EDIT\n")  # type: ignore[union-attr]
+    first.converted_path.write_text(
+        first.converted_path.read_text(encoding="utf-8") + "\nMANUAL EDIT\n"
+    )  # type: ignore[union-attr]
     second = run(out_dir, [src(FIX / "sample.pdf")]).results[0]
     assert second.outcome == OutcomeKind.SKIPPED and "--overwrite" in (second.skipped_reason or "")
     assert "MANUAL EDIT" in first.converted_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
