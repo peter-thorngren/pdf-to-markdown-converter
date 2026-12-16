@@ -146,7 +146,7 @@ def test_cli_overrides_beat_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_toml_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = tmp_path / "pdfmd.toml"
-    cfg.write_text('output_dir = "from-toml"\nrecursive = true\n')
+    cfg.write_text('output_dir = "from-toml"\nrecursive = true\n', encoding="utf-8")
     s = load_settings(cfg)
     assert s.output_dir == Path("from-toml") and s.recursive
     monkeypatch.setenv("PDFMD_RECURSIVE", "false")
@@ -154,13 +154,13 @@ def test_toml_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_toml_discovered_in_cwd() -> None:
-    Path("pdfmd.toml").write_text("ocr = true\n")
+    Path("pdfmd.toml").write_text("ocr = true\n", encoding="utf-8")
     assert load_settings().ocr is True
 
 
 def test_config_file_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = tmp_path / "c.toml"
-    cfg.write_text("overwrite = true\n")
+    cfg.write_text("overwrite = true\n", encoding="utf-8")
     monkeypatch.setenv("PDFMD_CONFIG_FILE", str(cfg))
     assert load_settings().overwrite is True
 
@@ -187,7 +187,7 @@ def test_public_dict_has_no_secrets(isolated_env: Path) -> None:
     (isolated_env / "credentials.json").write_text(
         '{"installed": {"client_secret": "GOCSPX-supersecret"}}'
     )
-    (isolated_env / "token.json").write_text('{"refresh_token": "1//secret"}')
+    (isolated_env / "token.json").write_text('{"refresh_token": "1//secret"}', encoding="utf-8")
     data = load_settings().public_dict()
     dumped = json.dumps(data, default=str)
     assert "supersecret" not in dumped and "1//secret" not in dumped

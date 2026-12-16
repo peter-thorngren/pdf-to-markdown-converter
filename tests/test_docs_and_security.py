@@ -98,8 +98,8 @@ def test_no_secrets_in_repository() -> None:
 def test_secret_scanner_detects_tokens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mod = _load("check_secrets")
     fake = "ya29." + "a" * 30
-    (tmp_path / "leak.txt").write_text(f"token={fake}")
-    (tmp_path / "credentials.json").write_text("{}")
+    (tmp_path / "leak.txt").write_text(f"token={fake}", encoding="utf-8")
+    (tmp_path / "credentials.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(mod, "ROOT", tmp_path)
     monkeypatch.setattr(mod, "candidate_files", lambda: list(tmp_path.iterdir()))
     assert mod.main() == 1

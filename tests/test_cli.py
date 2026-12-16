@@ -118,7 +118,7 @@ def test_convert_file_missing_input(tmp_path: Path) -> None:
 
 def test_convert_file_unwritable_output(tmp_path: Path) -> None:
     blocker = tmp_path / "file"
-    blocker.write_text("x")
+    blocker.write_text("x", encoding="utf-8")
     res = invoke("convert-file", "-i", str(FIX / "sample.pdf"), "-o", str(blocker))
     assert res.exit_code == cli.EXIT_OUTPUT
 
@@ -131,7 +131,7 @@ def test_log_file_option(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_config_file_option(tmp_path: Path) -> None:
     cfg = tmp_path / "c.toml"
-    cfg.write_text(f'output_dir = "{(tmp_path / "fromcfg").as_posix()}"\n')
+    cfg.write_text(f'output_dir = "{(tmp_path / "fromcfg").as_posix()}"\n', encoding="utf-8")
     res = invoke("--config", str(cfg), "config", "show", "--json")
     assert json.loads(res.stdout)["output_dir"].endswith("fromcfg")
     res = invoke("--config", str(tmp_path / "missing.toml"), "config", "show")
@@ -139,7 +139,9 @@ def test_config_file_option(tmp_path: Path) -> None:
 
 
 def test_config_show_hides_secrets(isolated_env: Path) -> None:
-    (isolated_env / "token.json").write_text('{"refresh_token": "1//SECRET-REFRESH"}')
+    (isolated_env / "token.json").write_text(
+        '{"refresh_token": "1//SECRET-REFRESH"}', encoding="utf-8"
+    )
     res = invoke("config", "show")
     assert res.exit_code == 0 and "SECRET" not in res.stdout and "read-only" in res.stdout
 
@@ -227,7 +229,7 @@ def test_auth_login_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_auth_logout(isolated_env: Path) -> None:
     assert "No local token" in invoke("auth", "logout").stdout
-    (isolated_env / "token.json").write_text("{}")
+    (isolated_env / "token.json").write_text("{}", encoding="utf-8")
     assert "removed" in invoke("auth", "logout").stdout
 
 

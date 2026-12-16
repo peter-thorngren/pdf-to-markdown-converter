@@ -43,7 +43,7 @@ def test_layout_creates_directories(tmp_path: Path) -> None:
 
 
 def test_layout_rejects_file_in_place_of_directory(tmp_path: Path) -> None:
-    (tmp_path / "output").write_text("x")
+    (tmp_path / "output").write_text("x", encoding="utf-8")
     with pytest.raises(OutputPermissionError):
         OutputLayout.build(tmp_path / "output").ensure()
 
@@ -122,13 +122,13 @@ def test_overwrite_replaces_both(layout: OutputLayout) -> None:
 
 
 def test_incomplete_previous_output_is_reported(layout: OutputLayout) -> None:
-    (layout.converted / "Doc.md").write_text(doc("src"))
+    (layout.converted / "Doc.md").write_text(doc("src"), encoding="utf-8")
     plan = plan_pair(layout, "Doc", "src", overwrite=False)
     assert plan.action == "skip" and "incomplete" in (plan.reason or "")
 
 
 def test_foreign_file_triggers_disambiguation(layout: OutputLayout) -> None:
-    (layout.converted / "Doc.md").write_text("my own notes, not from pdfmd")
+    (layout.converted / "Doc.md").write_text("my own notes, not from pdfmd", encoding="utf-8")
     plan = plan_pair(layout, "Doc", "src", overwrite=True)
     assert plan.stem.startswith("Doc_") and plan.action == "write"
     assert plan.notes
@@ -140,8 +140,10 @@ def test_foreign_file_triggers_disambiguation(layout: OutputLayout) -> None:
 def test_foreign_files_on_both_names_raise(layout: OutputLayout) -> None:
     from pdfmd.output.naming import disambiguated_stem
 
-    (layout.converted / "Doc.md").write_text(doc("other"))
-    (layout.converted / f"{disambiguated_stem('Doc', 'src')}.md").write_text(doc("other2"))
+    (layout.converted / "Doc.md").write_text(doc("other"), encoding="utf-8")
+    (layout.converted / f"{disambiguated_stem('Doc', 'src')}.md").write_text(
+        doc("other2"), encoding="utf-8"
+    )
     with pytest.raises(OutputWriteError):
         plan_pair(layout, "Doc", "src", overwrite=True)
 
@@ -219,13 +221,13 @@ def test_insufficient_disk_space_prevents_partial_write(
 def test_read_source_key_edge_cases(tmp_path: Path) -> None:
     assert read_source_key(tmp_path / "missing.md") is None
     plain = tmp_path / "plain.md"
-    plain.write_text("no front matter")
+    plain.write_text("no front matter", encoding="utf-8")
     assert read_source_key(plain) is None
 
 
 def test_cleanup_stray_temp_files(layout: OutputLayout) -> None:
-    (layout.converted / f"{writer.TEMP_PREFIX}x.md").write_text("tmp")
-    (layout.reports / "keep.md").write_text("keep")
+    (layout.converted / f"{writer.TEMP_PREFIX}x.md").write_text("tmp", encoding="utf-8")
+    (layout.reports / "keep.md").write_text("keep", encoding="utf-8")
     assert cleanup_stray_temp_files(layout) == 1
     assert (layout.reports / "keep.md").exists()
 

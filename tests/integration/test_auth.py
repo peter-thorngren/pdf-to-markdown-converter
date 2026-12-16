@@ -34,7 +34,7 @@ def token_info(
 
 
 def write_token(path: Path, info: dict[str, Any]) -> None:
-    path.write_text(json.dumps(info))
+    path.write_text(json.dumps(info), encoding="utf-8")
 
 
 def test_missing_token() -> None:
@@ -65,7 +65,7 @@ def test_write_scope_token_rejected() -> None:
 
 def test_corrupt_token() -> None:
     s = load_settings()
-    s.token_file.write_text("{not json")
+    s.token_file.write_text("{not json", encoding="utf-8")
     with pytest.raises(AuthenticationError, match="invalid"):
         auth.load_credentials(s)
     assert "unreadable" in auth.auth_status(s).message
@@ -113,7 +113,7 @@ def test_status_variants() -> None:
     s = load_settings()
     st = auth.auth_status(s)
     assert not st.token_present and "client file missing" in st.message.lower()
-    s.credentials_file.write_text("{}")
+    s.credentials_file.write_text("{}", encoding="utf-8")
     assert "auth login" in auth.auth_status(s).message
     write_token(s.token_file, token_info(datetime.now(UTC) + timedelta(hours=1)))
     st = auth.auth_status(s)
@@ -132,7 +132,7 @@ def test_login_requires_client_file() -> None:
 
 def test_login_invalid_client_file() -> None:
     s = load_settings()
-    s.credentials_file.write_text('{"nonsense": {}}')
+    s.credentials_file.write_text('{"nonsense": {}}', encoding="utf-8")
     with pytest.raises(ConfigurationError, match="Invalid OAuth client"):
         auth.login(s)
 
@@ -142,7 +142,7 @@ def test_login_requests_only_readonly_scope(monkeypatch: pytest.MonkeyPatch) -> 
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     s = load_settings()
-    s.credentials_file.write_text("{}")
+    s.credentials_file.write_text("{}", encoding="utf-8")
     captured: dict[str, Any] = {}
 
     class FakeFlow:
@@ -168,5 +168,5 @@ def test_login_requests_only_readonly_scope(monkeypatch: pytest.MonkeyPatch) -> 
 def test_logout() -> None:
     s = load_settings()
     assert auth.logout(s) is False
-    s.token_file.write_text("{}")
+    s.token_file.write_text("{}", encoding="utf-8")
     assert auth.logout(s) is True and not s.token_file.exists()
