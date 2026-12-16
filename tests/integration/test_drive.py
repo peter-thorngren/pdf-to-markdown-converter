@@ -275,7 +275,7 @@ def test_drive_batch_end_to_end(drive: FakeDrive, tmp_path: Path) -> None:
     converted = sorted(p.name for p in layout.converted.iterdir())
     assert len(converted) == 2 and all(n.startswith("Annual_Report_") for n in converted)
     assert 'google_drive_file_id: "FILE_A_0001"' in "".join(
-        p.read_text() for p in layout.converted.iterdir()
+        p.read_text(encoding="utf-8") for p in layout.converted.iterdir()
     )
     assert not tmpdir.exists()
     # Only read operations were ever issued.

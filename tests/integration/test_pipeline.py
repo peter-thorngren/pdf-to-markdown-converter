@@ -38,7 +38,7 @@ def test_two_files_per_pdf_and_manifest(out_dir: Path) -> None:
         text.startswith("---\n")
         and 'quality_report: "../reports/sample_conversion_report.md"' in text
     )
-    manifest = json.loads(summary.manifest_path.read_text())  # type: ignore[union-attr]
+    manifest = json.loads(summary.manifest_path.read_text(encoding="utf-8"))  # type: ignore[union-attr]
     assert manifest["totals"]["completed"] == 1
     assert "markdown" not in json.dumps(manifest).lower() or "content" not in manifest
     assert exit_code_for(summary) == 0
@@ -62,7 +62,7 @@ def test_failures_do_not_stop_batch_and_keep_completed_output(out_dir: Path) -> 
     ]
     failed = summary.results[1]
     assert failed.failure_stage == FailureStage.CONVERSION and failed.converted_path is None
-    assert failed.report_path and "Processing failed" in failed.report_path.read_text()
+    assert failed.report_path and "Processing failed" in failed.report_path.read_text(encoding="utf-8")
     assert not (out_dir / "converted" / "corrupted.md").exists()
     assert (out_dir / "converted" / "sample.md").exists()
     assert exit_code_for(summary) == 1
@@ -72,7 +72,7 @@ def test_scanned_without_ocr_writes_report_only(out_dir: Path) -> None:
     r = run(out_dir, [src(FIX / "scanned.pdf")]).results[0]
     assert r.outcome == OutcomeKind.FAILED and r.assessment == Assessment.FAILED_QUALITY
     assert r.converted_path is None and not (out_dir / "converted" / "scanned.md").exists()
-    assert "no converted Markdown file was written" in r.report_path.read_text()  # type: ignore[union-attr]
+    assert "no converted Markdown file was written" in r.report_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
 
 
 def test_partial_conversion_marked(out_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,7 +86,7 @@ def test_partial_conversion_marked(out_dir: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(engine.SecondaryExtractor, "page_text", lambda self, n: "")
     r = run(out_dir, [src(FIX / "sample.pdf")]).results[0]
     assert r.outcome == OutcomeKind.PARTIAL
-    assert "Partial conversion" in r.converted_path.read_text()  # type: ignore[union-attr]
+    assert "Partial conversion" in r.converted_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
 
 
 def test_duplicate_names_in_batch(tmp_path: Path, out_dir: Path) -> None:
@@ -106,13 +106,13 @@ def test_duplicate_names_in_batch(tmp_path: Path, out_dir: Path) -> None:
 
 def test_existing_output_protected_and_overwrite(out_dir: Path) -> None:
     first = run(out_dir, [src(FIX / "sample.pdf")]).results[0]
-    first.converted_path.write_text(first.converted_path.read_text() + "\nMANUAL EDIT\n")  # type: ignore[union-attr]
+    first.converted_path.write_text(first.converted_path.read_text(encoding="utf-8") + "\nMANUAL EDIT\n")  # type: ignore[union-attr]
     second = run(out_dir, [src(FIX / "sample.pdf")]).results[0]
     assert second.outcome == OutcomeKind.SKIPPED and "--overwrite" in (second.skipped_reason or "")
-    assert "MANUAL EDIT" in first.converted_path.read_text()  # type: ignore[union-attr]
+    assert "MANUAL EDIT" in first.converted_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
     third = run(out_dir, [src(FIX / "sample.pdf")], overwrite=True).results[0]
     assert third.outcome == OutcomeKind.COMPLETE
-    assert "MANUAL EDIT" not in third.converted_path.read_text()  # type: ignore[union-attr]
+    assert "MANUAL EDIT" not in third.converted_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
 
 
 def test_different_source_same_name_across_runs(tmp_path: Path, out_dir: Path) -> None:
@@ -122,8 +122,8 @@ def test_different_source_same_name_across_runs(tmp_path: Path, out_dir: Path) -
     run(out_dir, [src(FIX / "sample.pdf")])
     r = run(out_dir, [src(other)]).results[0]
     assert r.outcome == OutcomeKind.COMPLETE and r.converted_path.name != "sample.md"  # type: ignore[union-attr]
-    assert "different source" in r.report_path.read_text()  # type: ignore[union-attr]
-    assert "zebra-quartz-nine" in (out_dir / "converted" / "sample.md").read_text()
+    assert "different source" in r.report_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
+    assert "zebra-quartz-nine" in (out_dir / "converted" / "sample.md").read_text(encoding="utf-8")
 
 
 def test_dry_run_writes_nothing(out_dir: Path) -> None:
@@ -158,7 +158,7 @@ def test_quality_check_failure_stage(out_dir: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(engine, "analyze", crash)
     r = run(out_dir, [src(FIX / "sample.pdf")]).results[0]
     assert r.failure_stage == FailureStage.QUALITY and r.outcome == OutcomeKind.FAILED
-    assert r.report_path and "quality-check" in r.report_path.read_text()
+    assert r.report_path and "quality-check" in r.report_path.read_text(encoding="utf-8")
 
 
 def test_unexpected_exception_is_contained(out_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:

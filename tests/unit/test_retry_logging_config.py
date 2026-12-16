@@ -94,7 +94,7 @@ def test_configure_logging_writes_redacted_json(tmp_path: Path) -> None:
     get_logger("x").info("access_token=ya29.secretvalue for %s", "file.pdf")
     for h in logger.handlers:
         h.flush()
-    line = json.loads(log_file.read_text().strip().splitlines()[-1])
+    line = json.loads(log_file.read_text(encoding="utf-8").strip().splitlines()[-1])
     assert (
         line["level"] == "INFO" and "secretvalue" not in line["msg"] and "file.pdf" in line["msg"]
     )

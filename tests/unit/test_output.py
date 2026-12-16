@@ -117,8 +117,8 @@ def test_overwrite_replaces_both(layout: OutputLayout) -> None:
     plan = plan_pair(layout, "Doc", "src", overwrite=True)
     assert plan.action == "write" and plan.replaces_existing
     conv, rep = write_pair(plan, doc("src", "new"), doc("src", "newrep"))
-    assert conv is not None and "new" in conv.read_text()
-    assert "newrep" in rep.read_text()
+    assert conv is not None and "new" in conv.read_text(encoding="utf-8")
+    assert "newrep" in rep.read_text(encoding="utf-8")
 
 
 def test_incomplete_previous_output_is_reported(layout: OutputLayout) -> None:
@@ -132,7 +132,7 @@ def test_foreign_file_triggers_disambiguation(layout: OutputLayout) -> None:
     plan = plan_pair(layout, "Doc", "src", overwrite=True)
     assert plan.stem.startswith("Doc_") and plan.action == "write"
     assert plan.notes
-    assert (layout.converted / "Doc.md").read_text() == "my own notes, not from pdfmd"
+    assert (layout.converted / "Doc.md").read_text(encoding="utf-8") == "my own notes, not from pdfmd"
 
 
 def test_foreign_files_on_both_names_raise(layout: OutputLayout) -> None:
@@ -156,7 +156,7 @@ def test_failure_report_removes_stale_converted(layout: OutputLayout) -> None:
     conv, rep = write_pair(plan, None, doc("src", "failure"))
     assert conv is None
     assert not (layout.converted / "Doc.md").exists()
-    assert "failure" in rep.read_text()
+    assert "failure" in rep.read_text(encoding="utf-8")
 
 
 def test_write_failure_rolls_back(layout: OutputLayout, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -179,8 +179,8 @@ def test_write_failure_rolls_back(layout: OutputLayout, monkeypatch: pytest.Monk
     with pytest.raises(OutputWriteError):
         write_pair(plan, doc("src", "NEW"), doc("src", "NEWREP"))
     monkeypatch.setattr(writer.os, "replace", real_replace)
-    assert "OLD" in (layout.converted / "Doc.md").read_text()
-    assert "OLDREP" in (layout.reports / "Doc_conversion_report.md").read_text()
+    assert "OLD" in (layout.converted / "Doc.md").read_text(encoding="utf-8")
+    assert "OLDREP" in (layout.reports / "Doc_conversion_report.md").read_text(encoding="utf-8")
     leftovers = [
         p.name
         for d in (layout.converted, layout.reports)

@@ -91,7 +91,7 @@ def test_expired_token_refreshes_and_saves(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(Credentials, "refresh", fake_refresh)
     creds = auth.load_credentials(s)
     assert creds.token == "ya29.new"
-    assert json.loads(s.token_file.read_text())["token"] == "ya29.new"
+    assert json.loads(s.token_file.read_text(encoding="utf-8"))["token"] == "ya29.new"
 
 
 def test_revoked_refresh_token(monkeypatch: pytest.MonkeyPatch) -> None:

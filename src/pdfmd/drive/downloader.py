@@ -114,9 +114,10 @@ class DriveFetcher:
                 f"Incomplete download of {source.name}: {size} of {source.size_bytes} bytes"
             )
         with dest.open("rb") as fh:
-            if b"%PDF-" not in fh.read(1024):
-                dest.unlink(missing_ok=True)
-                raise DownloadError(f"Downloaded file {source.name} is not a PDF")
+            header = fh.read(1024)
+        if b"%PDF-" not in header:  # file closed first: Windows cannot delete open files
+            dest.unlink(missing_ok=True)
+            raise DownloadError(f"Downloaded file {source.name} is not a PDF")
         return dest
 
     def fetch(self, source: SourceDocument) -> AbstractContextManager[Path]:
