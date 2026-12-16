@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="pdfmd documentation: PDF to Markdown Converter">
+<title>PDF to Markdown Converter · pdfmd</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="topbar">
+  <button id="nav-toggle" class="icon-btn" type="button" aria-controls="sidebar" aria-expanded="false">☰ Menu</button>
+  <a class="brand" href="index.html">pdf<span>md</span></a>
+  <span class="spacer"></span>
+  <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false">☾ Dark</button>
+</header>
+<div class="layout">
+<nav id="sidebar" class="sidebar" aria-label="Documentation">
+<ul>
+<li><a href="index.html" aria-current="page">Home</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="configuration.html">Configuration</a></li>
+<li><a href="cli-reference.html">CLI reference</a></li>
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="conversion.html">Conversion</a></li>
+<li><a href="quality-reports.html">Quality reports</a></li>
+<li><a href="local-output.html">Local output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+</nav>
+<main id="content" tabindex="-1">
+<h1>PDF to Markdown Converter</h1>
+<p class="lead">pdfmd converts PDF documents into clean, structured Markdown and writes a
+<strong>conversion quality report</strong> next to every converted file. Source PDFs can come
+from a Google Drive folder (read-only) or from your own computer.</p>
+
+<div class="callout ok"><strong>Local-only output.</strong> Google Drive is used exclusively as a
+<em>read-only input source</em>. Every converted Markdown file and every quality report is written to
+your local filesystem. pdfmd contains no code that uploads, creates, modifies, renames, moves, shares
+or deletes anything in Google Drive.</div>
+
+<h2>Quick start</h2>
+<pre><code>python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[ocr]"
+pdfmd test                          # offline self-test with the bundled PDF
+pdfmd convert-file --input report.pdf</code></pre>
+<p>Result:</p>
+<pre class="tree"><code>output/
+├── converted/report.md
+├── reports/report_conversion_report.md
+└── manifests/batch-&lt;timestamp&gt;.json</code></pre>
+
+<p>To convert a whole Google Drive folder, set up OAuth once (see
+<a href="configuration.html">Configuration</a>) and run:</p>
+<pre><code>pdfmd auth login
+pdfmd convert --folder "https://drive.google.com/drive/folders/&lt;FOLDER_ID&gt;" --recursive</code></pre>
+
+<h2>What you get</h2>
+<div class="cards">
+  <div class="card"><h3>Structured Markdown</h3><p>Headings, paragraphs, bullet and numbered lists, tables, links, special characters and reading order.</p></div>
+  <div class="card"><h3>Quality report per PDF</h3><p>Every detected problem with page, excerpt, severity, recovery status and a concrete recommended fix.</p></div>
+  <div class="card"><h3>Automatic recovery</h3><p>Column-aware re-extraction, pdfplumber fallback for missing text, link re-attachment, optional local OCR.</p></div>
+  <div class="card"><h3>Safe local output</h3><p>Atomic paired writes, overwrite protection, deterministic duplicate handling, path-traversal guard.</p></div>
+  <div class="card"><h3>Read-only Drive</h3><p>Only the <code>drive.readonly</code> OAuth scope; an allow-list proxy blocks every write call.</p></div>
+  <div class="card"><h3>Diagnostics</h3><p><code>pdfmd health</code>, <code>pdfmd capabilities</code> and <code>pdfmd test</code> tell you exactly what works.</p></div>
+</div>
+
+<h2>Documentation map</h2>
+<ul>
+  <li><a href="installation.html">Installation</a>: Python, optional Tesseract OCR, editable install.</li>
+  <li><a href="getting-started.html">Getting started</a>: your first local and Drive conversions.</li>
+  <li><a href="configuration.html">Configuration</a>: settings, config file, environment variables, Google OAuth setup.</li>
+  <li><a href="cli-reference.html">CLI reference</a>: every command, option and exit code.</li>
+  <li><a href="architecture.html">Architecture</a>: components and the processing workflow.</li>
+  <li><a href="conversion.html">Conversion</a>: how PDFs become Markdown and what is detected.</li>
+  <li><a href="quality-reports.html">Quality reports</a>: how to read findings and assessments.</li>
+  <li><a href="local-output.html">Local output</a>: where files go, naming, duplicates, overwriting.</li>
+  <li><a href="testing.html">Testing</a>: test suite, coverage, self-test.</li>
+  <li><a href="troubleshooting.html">Troubleshooting</a>: common errors and remedies.</li>
+</ul>
+<footer class="page-footer">
+  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
+  <span><a href="installation.html">Installation →</a></span>
+</footer>
+</main>
+</div>
+</body>
+</html>

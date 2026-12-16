@@ -1,0 +1,59 @@
+<p class="lead">Start with <code>pdfmd health</code>; it pinpoints most environment problems.</p>
+
+<h2>Authentication</h2>
+<table>
+<thead><tr><th>Message</th><th>Cause and remedy</th></tr></thead>
+<tbody>
+<tr><td>OAuth client file not found</td><td>Download the Desktop OAuth client JSON and save it at the path shown by <code>pdfmd config show</code> (see <a href="configuration.html#google-oauth">Configuration</a>).</td></tr>
+<tr><td>Invalid OAuth client file</td><td>The JSON is not a Desktop ("installed") client. Create a new <em>Desktop app</em> client.</td></tr>
+<tr><td>Not authenticated with Google Drive</td><td>Run <code>pdfmd auth login</code>.</td></tr>
+<tr><td>Authorization has expired or was revoked</td><td>Run <code>pdfmd auth login</code>. Consent screens in <em>Testing</em> mode issue refresh tokens that expire after 7 days.</td></tr>
+<tr><td>Stored token has unexpected scopes</td><td>A token with broader scopes was found and rejected. Run <code>pdfmd auth logout</code>, then <code>pdfmd auth login</code>.</td></tr>
+<tr><td>access_denied in the browser</td><td>Add your account as a test user on the OAuth consent screen.</td></tr>
+<tr><td>Browser cannot reach localhost</td><td>Use <code>pdfmd auth login --no-browser --port 8765</code> and forward that port (e.g. <code>ssh -L 8765:localhost:8765</code>).</td></tr>
+</tbody>
+</table>
+
+<h2>Google Drive access</h2>
+<table>
+<thead><tr><th>Message</th><th>Cause and remedy</th></tr></thead>
+<tbody>
+<tr><td>Not found or not shared with this account</td><td>Check the folder ID/URL and that the signed-in account can open the folder.</td></tr>
+<tr><td>… is not a folder</td><td>You passed a file ID. Use the folder's ID or URL.</td></tr>
+<tr><td>Insufficient permissions</td><td>The account can see but not download the file (owner disabled downloads), or the Drive API is not enabled.</td></tr>
+<tr><td>Rate limit persisted / Drive unavailable</td><td>pdfmd already retried with exponential backoff. Wait and retry; raise <code>max_retries</code> for flaky networks.</td></tr>
+<tr><td>The folder contains no PDF files</td><td>Use <code>--recursive</code> for subfolders. Google Docs are not PDFs and are ignored.</td></tr>
+<tr><td>Incomplete download / not a PDF</td><td>The network dropped or Drive returned an error page. Re-run; already converted files are skipped.</td></tr>
+</tbody>
+</table>
+
+<h2>Conversion</h2>
+<table>
+<thead><tr><th>Message</th><th>Cause and remedy</th></tr></thead>
+<tbody>
+<tr><td>… is encrypted and requires a password</td><td>Save an unprotected copy and convert that.</td></tr>
+<tr><td>Malformed PDF / contains no pages / not a PDF file</td><td>The file is damaged or mislabelled. Open it in a viewer and "print to PDF" to repair.</td></tr>
+<tr><td>Scanned page (critical)</td><td>Install Tesseract and re-run with <code>--ocr --overwrite</code>.</td></tr>
+<tr><td>OCR engine unavailable</td><td>Install Tesseract and <code>pip install -e ".[ocr]"</code>; check <code>pdfmd capabilities</code>.</td></tr>
+<tr><td>Tables flattened</td><td>Copy the suggested Markdown table from the report.</td></tr>
+<tr><td>Columns interleaved</td><td>Usually recovered automatically; otherwise re-order paragraphs as the report describes.</td></tr>
+</tbody>
+</table>
+
+<h2>Local output</h2>
+<table>
+<thead><tr><th>Message</th><th>Cause and remedy</th></tr></thead>
+<tbody>
+<tr><td>skipped (output already exists)</td><td>Use <code>--overwrite</code> to regenerate both files.</td></tr>
+<tr><td>incomplete previous output</td><td>Only one file of the pair exists; run again with <code>--overwrite</code>.</td></tr>
+<tr><td>Output directory is not writable (exit 5)</td><td>Fix permissions or choose a different <code>--output</code>.</td></tr>
+<tr><td>Insufficient disk space</td><td>Free space; pdfmd wrote nothing for that document.</td></tr>
+<tr><td>Leftover <code>.pdfmd-tmp-*</code> files</td><td>Only after a hard crash (power loss). They are safe to delete.</td></tr>
+</tbody>
+</table>
+
+<h2>Getting more detail</h2>
+<pre><code>pdfmd convert-file --input file.pdf --verbose
+PDFMD_WRITE_LOG_FILE=true pdfmd convert --folder FOLDER_ID   # JSON log in output/logs/pdfmd.log
+pdfmd convert --folder FOLDER_ID --keep-pdfs                 # keep the downloaded PDFs for inspection</code></pre>
+<p>Logs never contain OAuth tokens or client secrets; a redaction filter removes anything that looks like one.</p>

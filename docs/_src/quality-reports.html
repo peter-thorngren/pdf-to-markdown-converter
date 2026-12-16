@@ -1,0 +1,59 @@
+<p class="lead">Every processed PDF gets a Markdown report in <code>&lt;output&gt;/reports/&lt;name&gt;_conversion_report.md</code>.
+It tells you what to check and how to fix it.</p>
+
+<h2>Report sections</h2>
+<table>
+<thead><tr><th>Section</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td>Document Information</td><td>Original filename, source location, Google Drive file ID, processing timestamp, page count, extraction method(s), OCR status, application version, local converted and report paths, processing time, notes (for example a renamed output to avoid overwriting).</td></tr>
+<tr><td>Conversion Summary</td><td>Pages processed, pages with issues, number of issues, critical / warnings / informational counts, completeness (complete, partial, failed).</td></tr>
+<tr><td>Detailed Findings</td><td>One block per issue: identifier (Q001…), severity, page, content location, category, automatic recovery status, description, original excerpt, converted excerpt, recommended action, and an optional suggested Markdown correction.</td></tr>
+<tr><td>Review Checklist</td><td>Checkbox list of everything needing manual verification.</td></tr>
+<tr><td>Final Assessment</td><td>Classification and an explanation of the limitations of automated verification.</td></tr>
+</tbody>
+</table>
+
+<h2>Final assessment</h2>
+<table>
+<thead><tr><th>Assessment</th><th>Meaning</th><th>Converted file</th></tr></thead>
+<tbody>
+<tr><td><strong>Passed</strong></td><td>No warnings or critical issues detected (informational findings possible).</td><td>Written</td></tr>
+<tr><td><strong>Passed with warnings</strong></td><td>Converted; at least one warning should be reviewed.</td><td>Written</td></tr>
+<tr><td><strong>Failed quality checks</strong></td><td>At least one critical issue. If some text was extracted the conversion is <em>partial</em>; if none, no file is written.</td><td>Written with a "Partial conversion" banner, or not written</td></tr>
+<tr><td><strong>Processing failed</strong></td><td>Download, conversion, quality check or write failed. A failure report with diagnostics is written when possible.</td><td>Not written</td></tr>
+</tbody>
+</table>
+<div class="callout warn">A completed extraction is never automatically treated as accurate. <em>Passed</em> means no problems
+were <em>detected</em>; it is not a guarantee. Automated checks cannot confirm wording, numbers, cell alignment or semantics,
+and cannot see text inside images.</div>
+
+<h2>Severities</h2>
+<ul>
+<li><strong>Critical</strong>: content is missing or unreliable (missing text, scanned page without OCR, very low OCR confidence, heavy character corruption, extraction exception).</li>
+<li><strong>Warning</strong>: structure or fidelity may be wrong (lost table, complex table, heading mismatch, reading order, math, missing links, lost special characters, large images).</li>
+<li><strong>Info</strong>: noteworthy but expected (small images, diagrams, footnotes, blank page, links or column order recovered automatically).</li>
+</ul>
+
+<h2>Issue categories</h2>
+<table>
+<thead><tr><th>Category</th><th>How it is detected</th><th>Typical recommendation</th></tr></thead>
+<tbody>
+<tr><td>Missing text</td><td>&lt; 90% of text-layer words present in the Markdown (critical below 60%).</td><td>Compare with the original; copy missing passages; try <code>--ocr</code>.</td></tr>
+<tr><td>Incorrect headings</td><td>Lines in larger/bold fonts are not Markdown headings; heading levels skip (H1→H3).</td><td>Promote/demote headings, keep levels sequential.</td></tr>
+<tr><td>Lost table structure</td><td>pdfplumber finds more tables than the Markdown contains.</td><td>Replace with the suggested Markdown table from the report.</td></tr>
+<tr><td>Complex table</td><td>Merged or irregular cells.</td><td>Verify alignment; split or annotate the table.</td></tr>
+<tr><td>Incorrect reading order / Multi-column layout</td><td>Column blocks located in the Markdown out of column order.</td><td>Re-order paragraphs (often recovered automatically).</td></tr>
+<tr><td>Scanned page / OCR uncertainty</td><td>Image-only page; Tesseract mean and per-word confidence.</td><td>Run with <code>--ocr</code>; proof-read low-confidence words.</td></tr>
+<tr><td>Unsupported images / Diagram</td><td>Embedded images; pages with many vector drawing operations.</td><td>Add descriptions or export images.</td></tr>
+<tr><td>Mathematical expressions</td><td>Math fonts or math symbols.</td><td>Verify and rewrite formulas in LaTeX.</td></tr>
+<tr><td>Special-character corruption</td><td>U+FFFD, <code>(cid:NN)</code>, private-use code points, or non-ASCII characters lost.</td><td>Fix from the original; OCR if widespread.</td></tr>
+<tr><td>Missing links</td><td>URI annotations absent from the Markdown (restored ones are reported as info).</td><td>Add the listed links at their anchor text.</td></tr>
+<tr><td>Footnotes</td><td>Small-font numbered lines at the page bottom.</td><td>Verify placement; optionally use <code>[^1]</code> syntax.</td></tr>
+<tr><td>Unexpectedly empty page</td><td>No text/images/drawings, or graphics without text.</td><td>Confirm the page is intentionally blank.</td></tr>
+<tr><td>Extraction exception</td><td>An engine or OCR step raised an error.</td><td>Repair/re-export the PDF and convert again.</td></tr>
+</tbody>
+</table>
+
+<h2>Automatic recovery status</h2>
+<p>Each finding states one of: <em>Recovered automatically</em>, <em>Partially recovered</em>, <em>Suggested correction included in
+this report</em>, <em>Recovery attempted, unsuccessful</em>, <em>Automatic recovery not possible</em> or <em>Not attempted</em>.</p>

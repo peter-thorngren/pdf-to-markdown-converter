@@ -1,0 +1,46 @@
+# --- pdfmd: never commit credentials, tokens or personal documents ---
+credentials.json
+client_secret*.json
+token.json
+*.token
+.env
+.env.*
+!.env.example
+pdfmd.toml
+# Generated output and downloads (personal documents)
+/output/
+downloads/
+*.pdfmd-tmp-*
+.pdfmd-tmp-*
+.pdfmd-bak-*
+logs/
+*.log
+# Any PDF except the synthetic test fixtures and the bundled self-test sample
+*.pdf
+!tests/fixtures/*.pdf
+!src/pdfmd/resources/sample.pdf
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.python-version
+
+# --- Tooling ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

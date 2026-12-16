@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="pdfmd documentation: Configuration &amp; Authentication">
+<title>Configuration &amp; Authentication · pdfmd</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="topbar">
+  <button id="nav-toggle" class="icon-btn" type="button" aria-controls="sidebar" aria-expanded="false">☰ Menu</button>
+  <a class="brand" href="index.html">pdf<span>md</span></a>
+  <span class="spacer"></span>
+  <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false">☾ Dark</button>
+</header>
+<div class="layout">
+<nav id="sidebar" class="sidebar" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Home</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="configuration.html" aria-current="page">Configuration</a></li>
+<li><a href="cli-reference.html">CLI reference</a></li>
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="conversion.html">Conversion</a></li>
+<li><a href="quality-reports.html">Quality reports</a></li>
+<li><a href="local-output.html">Local output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+</nav>
+<main id="content" tabindex="-1">
+<h1>Configuration &amp; Authentication</h1>
+<p class="lead">All settings have safe defaults. Override them with a TOML file, environment variables, a
+<code>.env</code> file, or CLI options.</p>
+
+<h2>Precedence</h2>
+<ol>
+<li>Command-line options (for example <code>--output</code>, <code>--ocr</code>)</li>
+<li>Environment variables prefixed with <code>PDFMD_</code></li>
+<li>A <code>.env</code> file in the current directory</li>
+<li>The TOML config file</li>
+<li>Built-in defaults</li>
+</ol>
+<p>The TOML file is taken from <code>--config PATH</code>, otherwise <code>PDFMD_CONFIG_FILE</code>, otherwise
+<code>./pdfmd.toml</code>, otherwise <code>&lt;user config dir&gt;/pdfmd/config.toml</code>. The user config directory is
+<code>~/.config/pdfmd</code> on Linux, <code>~/Library/Application Support/pdfmd</code> on macOS and
+<code>%APPDATA%\pdfmd</code> on Windows. Run <code>pdfmd config show</code> to see the effective values (no secrets are ever shown).</p>
+
+<h2>Settings reference</h2>
+<table>
+<thead><tr><th>Setting (TOML key)</th><th>Environment variable</th><th>Default</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>output_dir</code></td><td><code>PDFMD_OUTPUT_DIR</code></td><td><code>./output</code></td><td>Local output root. Created if missing.</td></tr>
+<tr><td><code>converted_subdir</code></td><td><code>PDFMD_CONVERTED_SUBDIR</code></td><td><code>converted</code></td><td>Subdirectory for converted Markdown.</td></tr>
+<tr><td><code>reports_subdir</code></td><td><code>PDFMD_REPORTS_SUBDIR</code></td><td><code>reports</code></td><td>Subdirectory for quality reports.</td></tr>
+<tr><td><code>manifests_subdir</code></td><td><code>PDFMD_MANIFESTS_SUBDIR</code></td><td><code>manifests</code></td><td>Subdirectory for batch manifests.</td></tr>
+<tr><td><code>logs_subdir</code></td><td><code>PDFMD_LOGS_SUBDIR</code></td><td><code>logs</code></td><td>Subdirectory for the optional log file.</td></tr>
+<tr><td><code>temp_dir</code></td><td><code>PDFMD_TEMP_DIR</code></td><td>system temp</td><td>Where Drive downloads are stored temporarily.</td></tr>
+<tr><td><code>recursive</code></td><td><code>PDFMD_RECURSIVE</code></td><td><code>false</code></td><td>Include subfolders.</td></tr>
+<tr><td><code>overwrite</code></td><td><code>PDFMD_OVERWRITE</code></td><td><code>false</code></td><td>Replace existing output pairs.</td></tr>
+<tr><td><code>ocr</code></td><td><code>PDFMD_OCR</code></td><td><code>false</code></td><td>Local OCR for image-only pages.</td></tr>
+<tr><td><code>ocr_language</code></td><td><code>PDFMD_OCR_LANGUAGE</code></td><td><code>eng</code></td><td>Tesseract language code(s), e.g. <code>eng+deu</code>.</td></tr>
+<tr><td><code>ocr_dpi</code></td><td><code>PDFMD_OCR_DPI</code></td><td><code>300</code></td><td>Render resolution for OCR (72–600).</td></tr>
+<tr><td><code>retain_downloads</code></td><td><code>PDFMD_RETAIN_DOWNLOADS</code></td><td><code>false</code></td><td>Keep downloaded PDFs in <code>&lt;output&gt;/downloads/</code>.</td></tr>
+<tr><td><code>log_level</code></td><td><code>PDFMD_LOG_LEVEL</code></td><td><code>INFO</code></td><td>DEBUG, INFO, WARNING or ERROR.</td></tr>
+<tr><td><code>write_log_file</code></td><td><code>PDFMD_WRITE_LOG_FILE</code></td><td><code>false</code></td><td>Write JSON-lines log to <code>&lt;output&gt;/logs/pdfmd.log</code>.</td></tr>
+<tr><td><code>write_manifest</code></td><td><code>PDFMD_WRITE_MANIFEST</code></td><td><code>true</code></td><td>Write a JSON batch manifest (metadata only).</td></tr>
+<tr><td><code>page_markers</code></td><td><code>PDFMD_PAGE_MARKERS</code></td><td><code>true</code></td><td>Insert invisible <code>&lt;!-- pdfmd:page N --&gt;</code> comments.</td></tr>
+<tr><td><code>include_headers_footers</code></td><td><code>PDFMD_INCLUDE_HEADERS_FOOTERS</code></td><td><code>true</code></td><td>Keep running page headers and footers.</td></tr>
+<tr><td><code>max_retries</code></td><td><code>PDFMD_MAX_RETRIES</code></td><td><code>5</code></td><td>Attempts for transient Drive/network errors (1–10).</td></tr>
+<tr><td><code>credentials_file</code></td><td><code>PDFMD_CREDENTIALS_FILE</code></td><td><code>&lt;config dir&gt;/credentials.json</code></td><td>Google OAuth client JSON. Never commit it.</td></tr>
+<tr><td><code>token_file</code></td><td><code>PDFMD_TOKEN_FILE</code></td><td><code>&lt;config dir&gt;/token.json</code></td><td>Cached OAuth token (mode 0600). Never commit it.</td></tr>
+</tbody>
+</table>
+<p>Google Drive access is fixed to read-only; it is a constant, not a setting.</p>
+
+<h3>Example <code>pdfmd.toml</code></h3>
+<pre><code>output_dir = "/Users/me/Documents/ConvertedPDFs"
+recursive = true
+ocr = true
+ocr_language = "eng"
+write_log_file = true</code></pre>
+
+<h2 id="google-oauth">Google Drive authentication</h2>
+<p>pdfmd uses OAuth 2.0 for installed applications and requests exactly one scope:</p>
+<pre><code>https://www.googleapis.com/auth/drive.readonly</code></pre>
+<p>This is the narrowest scope that can list an existing folder and download the PDFs in it:
+<code>drive.file</code> only sees files created by the app, and <code>drive.metadata.readonly</code> cannot download
+content. No write scope is ever requested, and a cached token with any other scope is rejected.</p>
+
+<h3>One-time Google Cloud setup</h3>
+<ol>
+<li>Open the Google Cloud Console and create (or select) a project.</li>
+<li>Enable the <strong>Google Drive API</strong> for the project (APIs &amp; Services → Library).</li>
+<li>Configure the <strong>OAuth consent screen</strong> (APIs &amp; Services → OAuth consent screen / Google Auth Platform).
+For personal use choose <em>External</em>, keep it in <em>Testing</em>, and add your own Google account as a test user.</li>
+<li>Add the scope <code>.../auth/drive.readonly</code> to the consent screen's data access list.</li>
+<li>Create credentials: <strong>OAuth client ID → Application type: Desktop app</strong>. Download the JSON file.</li>
+<li>Save it as the credentials file shown by <code>pdfmd config show</code> (default
+<code>~/.config/pdfmd/credentials.json</code> on Linux) or point <code>PDFMD_CREDENTIALS_FILE</code> at it.</li>
+</ol>
+
+<h3>Log in</h3>
+<pre><code>pdfmd auth login              # opens the browser
+pdfmd auth login --no-browser # prints the URL instead (e.g. over SSH with port forwarding)
+pdfmd auth status
+pdfmd auth logout             # deletes the local token only</code></pre>
+<p>The token is refreshed automatically when it expires. If it was revoked or the consent screen is in
+<em>Testing</em> mode and the refresh token expired (Google expires these after 7 days for testing apps),
+run <code>pdfmd auth login</code> again.</p>
+
+<div class="callout danger"><strong>Never commit</strong> <code>credentials.json</code>, <code>token.json</code> or a
+<code>.env</code> containing secrets. They live in your user config directory by default, outside the repository,
+and the repository's <code>.gitignore</code> excludes them as well.</div>
+<footer class="page-footer">
+  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
+  <span><a href="getting-started.html">← Getting started</a> · <a href="cli-reference.html">CLI reference →</a></span>
+</footer>
+</main>
+</div>
+</body>
+</html>

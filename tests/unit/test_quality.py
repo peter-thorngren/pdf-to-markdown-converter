@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pdfmd.models import (
+    Assessment,
+    ConversionResult,
+    ExtractionMethod,
+    FailureStage,
+    Issue,
+    IssueCategory,
+    OutcomeKind,
+    Severity,
+    SourceDocument,
+)
+from pdfmd.quality.analyzer import classify, number_issues
+from pdfmd.quality.recommendations import DEFAULT_RECOMMENDATIONS, recommendation_for
+from pdfmd.quality.report import render_failure_report, render_report
+
+
+def _issue(
+    sev: Severity, page: int | None = 1, cat: IssueCategory = IssueCategory.MISSING_TEXT
+) -> Issue:
+    return Issue(
+        severity=sev,
+        category=cat,
+        page=page,
+        description="d",
+        recommendation=recommendation_for(cat),
+    )
+
+
+def test_every_category_has_recommendation() -> None:
+    assert set(DEFAULT_RECOMMENDATIONS) == set(IssueCategory)
+    assert all(len(v) > 30 for v in DEFAULT_RECOMMENDATIONS.values())
+    assert recommendation_for(IssueCategory.MATH, "Extra.").endswith("Extra.")
+
+
+def test_classify() -> None:
+    assert classify([]) == Assessment.PASSED
+    assert classify([_issue(Severity.INFO)]) == Assessment.PASSED
+    assert classify([_issue(Severity.WARNING)]) == Assessment.PASSED_WITH_WARNINGS
+    assert (
+        classify([_issue(Severity.WARNING), _issue(Severity.CRITICAL)]) == Assessment.FAILED_QUALITY
+    )
+
+
+def test_number_issues_sorted_by_page_and_severity() -> None:
+    issues = number_issues(
+        [_issue(Severity.INFO, 2), _issue(Severity.CRITICAL, 2), _issue(Severity.WARNING, None)]
+    )
+    assert [i.id for i in issues] == ["Q001", "Q002", "Q003"]
+    assert issues[0].page is None and issues[1].severity == Severity.CRITICAL
+
+
+def _result(issues: list[Issue], outcome: OutcomeKind = OutcomeKind.COMPLETE) -> ConversionResult:
+    return ConversionResult(
+        source_name="a.pdf",
+        page_count=2,
+        markdown="x",
+        pages=[],
+        analyses=[],
+        issues=number_issues(issues),
+        methods=[ExtractionMethod.PRIMARY],
+        ocr_requested=True,
+        ocr_used=False,
+        ocr_available=False,
+        assessment=classify(issues),
+        outcome=outcome,
+    )
+
+
+def test_report_contains_required_sections_and_fields() -> None:
+    issue = _issue(Severity.WARNING, cat=IssueCategory.LOST_TABLE_STRUCTURE)
+    issue.suggested_markdown = "| a |\n|---|"
+    issue.original_excerpt = "orig"
+    issue.converted_excerpt = "conv"
+    issue.location = "table 1"
+    src = SourceDocument(name="a.pdf", drive_file_id="FID", relative_path="sub/a.pdf")
+    text = render_report(
+        result=_result([issue, _issue(Severity.INFO, 2)]),
+        source=src,
+        source_key="k",
+        generated=datetime(2026, 1, 1, tzinfo=UTC),
+        converted_path=Path("out/converted/a.md"),
+        report_path=Path("out/reports/a_conversion_report.md"),
+        notes=["note one"],
+    )
+    for needle in [
+        "## Document Information",
+        "## Conversion Summary",
+        "## Detailed Findings",
+        "## Review Checklist",
+        "## Final Assessment",
+        "Google Drive file ID | FID",
+        "Requested, but OCR engine unavailable",
+        "pdfmd_source_key: k",
+        "note one",
+        "**Original content excerpt:** `orig`",
+        "**Converted content excerpt:** `conv`",
+        "Content location | table 1",
+        "````markdown",
+        "Limitations of automated verification",
+        "Passed with warnings",
+        "- [ ] **Q001**",
+    ]:
+        assert needle in text, needle
+
+
+def test_report_no_issues_and_failed_quality_variants() -> None:
+    src = SourceDocument(name="a.pdf")
+    clean = render_report(
+        result=_result([]),
+        source=src,
+        source_key="k",
+        generated=datetime.now(UTC),
+        converted_path=Path("c.md"),
+        report_path=Path("r.md"),
+    )
+    assert "No issues were detected" in clean and "**Final assessment: Passed**" in clean
+    failed = render_report(
+        result=_result([_issue(Severity.CRITICAL)], OutcomeKind.FAILED),
+        source=src,
+        source_key="k",
+        generated=datetime.now(UTC),
+        converted_path=None,
+        report_path=Path("r.md"),
+    )
+    assert "no converted Markdown file was written" in failed
+    partial = render_report(
+        result=_result([_issue(Severity.CRITICAL)], OutcomeKind.PARTIAL),
+        source=src,
+        source_key="k",
+        generated=datetime.now(UTC),
+        converted_path=Path("c.md"),
+        report_path=Path("r.md"),
+    )
+    assert "partially converted" in partial
+
+
+def test_failure_report() -> None:
+    src = SourceDocument(name="x.pdf")
+    for stage, error, advice in [
+        (FailureStage.CONVERSION, "x.pdf is encrypted and requires a password", "password"),
+        (FailureStage.DOWNLOAD, "network down", "network"),
+        (FailureStage.QUALITY, "crash", "bug"),
+        (FailureStage.CONVERSION, "Malformed PDF", "damaged"),
+    ]:
+        text = render_failure_report(
+            source=src,
+            source_key="k",
+            generated=datetime.now(UTC),
+            stage=stage,
+            error=error,
+            report_path=Path("r.md"),
+            diagnostics=["diag"],
+        )
+        assert "Processing failed" in text and stage.value in text and advice in text
+        assert "No converted Markdown file was written" in text

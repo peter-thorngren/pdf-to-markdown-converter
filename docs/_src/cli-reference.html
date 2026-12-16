@@ -1,0 +1,84 @@
+<p class="lead">Run <code>pdfmd --help</code> or <code>pdfmd COMMAND --help</code> for built-in help.</p>
+
+<h2>Global options</h2>
+<table>
+<thead><tr><th>Option</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>--config PATH</code></td><td>Use this TOML config file.</td></tr>
+<tr><td><code>--version</code></td><td>Print the version and exit.</td></tr>
+<tr><td><code>--help</code></td><td>Show available commands.</td></tr>
+</tbody>
+</table>
+
+<h2>Commands</h2>
+<h3><code>pdfmd version</code></h3>
+<p>Show pdfmd, Python, PyMuPDF and PyMuPDF4LLM versions. Options: <code>--json</code>.</p>
+
+<h3><code>pdfmd convert --folder FOLDER</code></h3>
+<p>Download PDFs from a Google Drive folder (read-only) and convert them locally. <code>FOLDER</code> may be a folder ID
+or a URL such as <code>https://drive.google.com/drive/folders/&lt;ID&gt;</code>, <code>.../drive/u/0/folders/&lt;ID&gt;</code> or
+<code>https://drive.google.com/open?id=&lt;ID&gt;</code>. Shortcuts to PDFs and folders are followed; Google Docs/Sheets are ignored.</p>
+<pre><code>pdfmd convert --folder FOLDER_ID
+pdfmd convert --folder FOLDER_ID --output "/path/to/output"
+pdfmd convert --folder FOLDER_ID --recursive --ocr --overwrite
+pdfmd convert --folder FOLDER_ID --dry-run --json</code></pre>
+
+<h3><code>pdfmd convert-file --input PATH</code></h3>
+<p>Convert a PDF that is already on this computer, or every PDF in a local directory. No Google authentication and no
+network access are used.</p>
+<pre><code>pdfmd convert-file --input "/path/to/document.pdf"
+pdfmd convert-file --input ./pdfs --recursive --output ./md</code></pre>
+
+<h3>Conversion options</h3>
+<table>
+<thead><tr><th>Option</th><th>convert</th><th>convert-file</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>--folder, -f</code></td><td>✓</td><td></td><td>Google Drive folder ID or URL.</td></tr>
+<tr><td><code>--input, -i</code></td><td></td><td>✓</td><td>Local PDF file or directory.</td></tr>
+<tr><td><code>--output, -o</code></td><td>✓</td><td>✓</td><td>Local output directory (default <code>./output</code>).</td></tr>
+<tr><td><code>--recursive / --no-recursive, -r</code></td><td>✓</td><td>✓</td><td>Include subfolders.</td></tr>
+<tr><td><code>--overwrite / --no-overwrite</code></td><td>✓</td><td>✓</td><td>Replace existing output pairs (both files).</td></tr>
+<tr><td><code>--ocr / --no-ocr</code></td><td>✓</td><td>✓</td><td>Local Tesseract OCR for image-only pages.</td></tr>
+<tr><td><code>--keep-pdfs / --no-keep-pdfs</code></td><td>✓</td><td></td><td>Keep downloaded PDFs in <code>&lt;output&gt;/downloads/</code>.</td></tr>
+<tr><td><code>--dry-run</code></td><td>✓</td><td>✓</td><td>List files and planned output paths; download and write nothing.</td></tr>
+<tr><td><code>--verbose, -v</code></td><td>✓</td><td>✓</td><td>DEBUG logging (to stderr).</td></tr>
+<tr><td><code>--json</code></td><td>✓</td><td>✓</td><td>Print a JSON summary on stdout instead of progress output.</td></tr>
+</tbody>
+</table>
+<p>During a batch the CLI shows files discovered, the current file, completed/failed counts, warnings, elapsed time
+and the local output directory, followed by a summary table.</p>
+
+<h3><code>pdfmd health</code></h3>
+<p>Check application version, Python, OS, required and optional dependencies, the conversion engine (a live mini
+conversion), OCR engine, configuration, output directory availability and permissions, temp directory, and
+Google Drive authentication (token file only). <code>--network</code> additionally calls the Drive API.
+Options: <code>--network</code>, <code>--verbose</code>, <code>--json</code>.</p>
+
+<h3><code>pdfmd capabilities</code></h3>
+<p>List capabilities with their runtime availability. Unavailable features (for example OCR without Tesseract) are
+reported as unavailable. Options: <code>--json</code>.</p>
+
+<h3><code>pdfmd test</code></h3>
+<p>Convert the bundled test PDF with network access blocked, and validate both output files. Options:
+<code>--keep</code> (alias <code>--debug</code>) keeps the temporary output, <code>--ocr</code>, <code>--json</code>.</p>
+
+<h3><code>pdfmd config show</code></h3>
+<p>Show effective, non-sensitive configuration. Options: <code>--json</code>.</p>
+
+<h3><code>pdfmd auth login | status | logout</code></h3>
+<p><code>login</code> runs the browser OAuth flow (read-only scope; options <code>--no-browser</code>, <code>--port</code>).
+<code>status</code> reports whether a valid read-only token exists (<code>--json</code>). <code>logout</code> deletes the local token.</p>
+
+<h2 id="exit-codes">Exit codes</h2>
+<table>
+<thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>Success: every document converted (possibly with warnings) or skipped.</td></tr>
+<tr><td>1</td><td>One or more documents failed or were only partially converted; or <code>test</code>/<code>health</code> found a failure.</td></tr>
+<tr><td>2</td><td>Usage or configuration error (bad option, missing input, invalid config).</td></tr>
+<tr><td>3</td><td>Google Drive authentication error (not logged in, expired, revoked).</td></tr>
+<tr><td>4</td><td>Google Drive access error (folder not found, not a folder, permissions, network/rate limit).</td></tr>
+<tr><td>5</td><td>Local output error (directory not writable, insufficient disk space).</td></tr>
+<tr><td>130</td><td>Interrupted (Ctrl+C). Temporary downloads are removed.</td></tr>
+</tbody>
+</table>

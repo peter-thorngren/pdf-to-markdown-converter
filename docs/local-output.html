@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="pdfmd documentation: Local Output">
+<title>Local Output · pdfmd</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="topbar">
+  <button id="nav-toggle" class="icon-btn" type="button" aria-controls="sidebar" aria-expanded="false">☰ Menu</button>
+  <a class="brand" href="index.html">pdf<span>md</span></a>
+  <span class="spacer"></span>
+  <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false">☾ Dark</button>
+</header>
+<div class="layout">
+<nav id="sidebar" class="sidebar" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Home</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="configuration.html">Configuration</a></li>
+<li><a href="cli-reference.html">CLI reference</a></li>
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="conversion.html">Conversion</a></li>
+<li><a href="quality-reports.html">Quality reports</a></li>
+<li><a href="local-output.html" aria-current="page">Local output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+</nav>
+<main id="content" tabindex="-1">
+<h1>Local Output</h1>
+<p class="lead">All output is written to your local filesystem. Nothing is uploaded anywhere.</p>
+
+<h2>Default location</h2>
+<p>By default output goes to <code>./output/</code> relative to the directory where you run <code>pdfmd</code>. It is created
+automatically. Paths are handled with <code>pathlib</code>, so the same commands work on Windows, macOS and Linux.</p>
+
+<h2>Custom location</h2>
+<pre><code>pdfmd convert --folder FOLDER_ID --output "/Users/myname/Documents/ConvertedPDFs"
+pdfmd convert-file --input report.pdf --output "C:\Users\me\Documents\Converted"
+export PDFMD_OUTPUT_DIR="$HOME/ConvertedPDFs"     # or output_dir in pdfmd.toml</code></pre>
+
+<h2>Directory organisation</h2>
+<pre class="tree"><code>output/
+├── converted/                       required deliverable 1: converted Markdown
+│   ├── Annual_Report.md
+│   └── Technical_Manual.md
+├── reports/                         required deliverable 2: quality reports
+│   ├── Annual_Report_conversion_report.md
+│   └── Technical_Manual_conversion_report.md
+├── manifests/                       optional: JSON batch summaries (metadata only)
+│   └── batch-20260101T120000000000Z.json
+├── logs/                            optional: pdfmd.log when write_log_file = true
+└── downloads/                       optional: only with --keep-pdfs</code></pre>
+<p>Manifests, logs and retained downloads are auxiliary files; the two Markdown files per PDF are the deliverables.</p>
+
+<h2>Filename conventions</h2>
+<ul>
+<li><code>Annual Report.pdf</code> → <code>converted/Annual_Report.md</code> and <code>reports/Annual_Report_conversion_report.md</code>.</li>
+<li>Whitespace becomes <code>_</code>; characters invalid on Windows (<code>&lt;&gt;:"/\|?*</code> and control characters) are replaced;
+<code>..</code> sequences are removed; Windows reserved names (<code>CON</code>, <code>NUL</code>, <code>COM1</code>…) get a leading <code>_</code>;
+stems are limited to 120 characters; Unicode letters are kept.</li>
+<li>Every final path is resolved and checked to be inside the output directory (path-traversal protection).</li>
+</ul>
+
+<h2>Duplicate filenames</h2>
+<p>Drive folders (especially with <code>--recursive</code>) can contain several PDFs with the same name. If two sources in a batch
+map to the same name (compared case-insensitively), <em>each</em> of them gets a 6-character suffix derived from its
+Google Drive file ID (or absolute local path):</p>
+<pre><code>Annual_Report_a1b2c3.md      Annual_Report_a1b2c3_conversion_report.md
+Annual_Report_d4e5f6.md      Annual_Report_d4e5f6_conversion_report.md</code></pre>
+<p>The suffix is deterministic: the same file always gets the same name, regardless of processing order. Across runs,
+if <code>Annual_Report.md</code> already exists but belongs to a different source (checked via the <code>pdfmd_source_key</code>
+front-matter field), the new document is written under its suffixed name and the report notes this.</p>
+
+<h2>Overwrite behaviour</h2>
+<ul>
+<li>By default existing output is never replaced: the document is skipped and reported as such, before anything is downloaded.</li>
+<li><code>--overwrite</code> replaces <em>both</em> files of the pair. If the new run fails, the stale converted file is removed so it
+cannot be mistaken for current output, and the failure report replaces the old report.</li>
+<li>If only one file of a pair exists (an interrupted earlier run), pdfmd asks for <code>--overwrite</code> to regenerate both.</li>
+<li>Files that pdfmd did not create are never overwritten, even with <code>--overwrite</code>.</li>
+</ul>
+
+<h2>Safe writing</h2>
+<ul>
+<li>Both files are written to temporary files in the destination folders, flushed to disk (<code>fsync</code>) and moved into place
+with an atomic rename. On any failure previous files are restored and temporary files removed.</li>
+<li>Free disk space is checked before writing (with a 5 MB margin). Writability is verified by creating a probe file.</li>
+<li>After writing, both files are read back and their provenance key verified before the temporary PDF is deleted.</li>
+</ul>
+
+<h2>Temporary files</h2>
+<p>Drive downloads go to a per-run directory created with <code>tempfile.mkdtemp</code> (mode 0700) inside the system temp
+directory or <code>temp_dir</code>. Each PDF is deleted as soon as its output is verified; the directory is removed at the end
+of the run, also after errors or Ctrl+C. <code>--keep-pdfs</code> moves PDFs to <code>&lt;output&gt;/downloads/</code> instead.</p>
+
+<h2>Permissions</h2>
+<p>You need write permission for the output directory and the temp directory. Run <code>pdfmd health</code> to check both.
+On shared machines, keep the output directory private: converted documents may contain personal data.</p>
+
+<h2>Troubleshooting</h2>
+<table>
+<thead><tr><th>Symptom</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>"skipped (output already exists)"</td><td>Add <code>--overwrite</code>, or choose another <code>--output</code>.</td></tr>
+<tr><td>"Output directory is not writable" (exit 5)</td><td>Check permissions, or pick a folder in your home directory.</td></tr>
+<tr><td>"Insufficient disk space"</td><td>Free space or choose another output drive.</td></tr>
+<tr><td>Unexpected <code>_a1b2c3</code> suffix</td><td>Another PDF with the same name exists in the batch or already owns the plain name.</td></tr>
+</tbody>
+</table>
+<footer class="page-footer">
+  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
+  <span><a href="quality-reports.html">← Quality reports</a> · <a href="testing.html">Testing →</a></span>
+</footer>
+</main>
+</div>
+</body>
+</html>

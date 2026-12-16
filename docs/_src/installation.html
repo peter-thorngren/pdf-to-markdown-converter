@@ -1,0 +1,45 @@
+<p class="lead">pdfmd is a Python 3.12+ command-line application. It runs on Windows, macOS and Linux.</p>
+
+<h2>Requirements</h2>
+<table>
+<thead><tr><th>Component</th><th>Required?</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Python 3.12 or newer</td><td>Yes</td><td>Check with <code>python --version</code>.</td></tr>
+<tr><td>PyMuPDF, PyMuPDF4LLM, pdfplumber, Typer, Rich, Pydantic, Google API client</td><td>Yes</td><td>Installed automatically by pip.</td></tr>
+<tr><td>Tesseract OCR engine</td><td>Optional</td><td>Only needed for <code>--ocr</code> on scanned pages.</td></tr>
+<tr><td>Google Cloud OAuth client</td><td>Optional</td><td>Only needed for Google Drive folders. See <a href="configuration.html#google-oauth">Configuration</a>.</td></tr>
+</tbody>
+</table>
+
+<h2>Install pdfmd</h2>
+<pre><code>git clone https://github.com/peter-thorngren/pdf-to-markdown-converter.git
+cd pdf-to-markdown-converter
+python -m venv .venv
+source .venv/bin/activate            # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e ".[ocr]"              # editable install with OCR bindings
+pdfmd version</code></pre>
+<p>For development (tests, linting, type checking, fixture generation):</p>
+<pre><code>pip install -e ".[dev]"</code></pre>
+
+<h2>Install Tesseract (optional, for OCR)</h2>
+<table>
+<thead><tr><th>Platform</th><th>Command</th></tr></thead>
+<tbody>
+<tr><td>Ubuntu / Debian</td><td><code>sudo apt-get install tesseract-ocr</code></td></tr>
+<tr><td>Fedora</td><td><code>sudo dnf install tesseract</code></td></tr>
+<tr><td>macOS (Homebrew)</td><td><code>brew install tesseract</code></td></tr>
+<tr><td>Windows</td><td>Install the UB Mannheim Tesseract build and add its folder to <code>PATH</code>.</td></tr>
+</tbody>
+</table>
+<p>Additional languages: install the matching language pack (for example <code>tesseract-ocr-deu</code>) and set
+<code>ocr_language = "deu"</code> (or <code>"eng+deu"</code>).</p>
+
+<h2>Verify the installation</h2>
+<pre><code>pdfmd health
+pdfmd capabilities
+pdfmd test</code></pre>
+<p><code>pdfmd test</code> converts a bundled synthetic PDF entirely offline and validates the output. All checks should pass.</p>
+
+<div class="callout warn"><strong>Licensing note.</strong> PyMuPDF and PyMuPDF4LLM are licensed under the GNU AGPL v3
+(or a commercial licence from Artifex). pdfmd is therefore released under AGPL-3.0-or-later.</div>

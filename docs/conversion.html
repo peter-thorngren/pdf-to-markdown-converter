@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="pdfmd documentation: PDF Conversion">
+<title>PDF Conversion · pdfmd</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="topbar">
+  <button id="nav-toggle" class="icon-btn" type="button" aria-controls="sidebar" aria-expanded="false">☰ Menu</button>
+  <a class="brand" href="index.html">pdf<span>md</span></a>
+  <span class="spacer"></span>
+  <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false">☾ Dark</button>
+</header>
+<div class="layout">
+<nav id="sidebar" class="sidebar" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Home</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="configuration.html">Configuration</a></li>
+<li><a href="cli-reference.html">CLI reference</a></li>
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="conversion.html" aria-current="page">Conversion</a></li>
+<li><a href="quality-reports.html">Quality reports</a></li>
+<li><a href="local-output.html">Local output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+</nav>
+<main id="content" tabindex="-1">
+<h1>PDF Conversion</h1>
+<p class="lead">pdfmd combines a primary Markdown engine with independent checks and targeted recovery, and never invents content.</p>
+
+<h2>Engines</h2>
+<table>
+<thead><tr><th>Engine</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td>PyMuPDF4LLM (layout mode)</td><td>Primary engine: headings, paragraphs, lists, tables, reading order.</td></tr>
+<tr><td>PyMuPDF4LLM (legacy column mode)</td><td>Recovery for multi-column pages whose reading order is wrong.</td></tr>
+<tr><td>pdfplumber (pdfminer.six)</td><td>Independent parser: fallback text for pages with missing text; table cross-check.</td></tr>
+<tr><td>PyMuPDF</td><td>Examination: text layer, images, drawings, link annotations, fonts, block positions.</td></tr>
+<tr><td>Tesseract (optional)</td><td>Local OCR for image-only pages, with per-word confidence.</td></tr>
+</tbody>
+</table>
+
+<h2>What is preserved</h2>
+<ul>
+<li><strong>Headings</strong> (<code>#</code> levels from font size and layout), <strong>paragraphs</strong>, <strong>bullet</strong> and <strong>numbered lists</strong>
+(numbered items emitted as <code>1.</code>, <code>2.</code>…), nested lists where the engine detects indentation.</li>
+<li><strong>Tables</strong> as GitHub-flavoured Markdown tables.</li>
+<li><strong>Links</strong>: URI link annotations; links dropped by the engine are re-attached to their exact anchor text.</li>
+<li><strong>Special characters</strong>: Unicode is kept; typographic ligatures (ﬁ, ﬂ) are expanded.</li>
+<li><strong>Reading order</strong>, including verified column order on multi-column pages.</li>
+<li><strong>Footnotes</strong> and <strong>mathematical expressions</strong> are kept as text where the PDF has a text layer, and flagged for review.</li>
+</ul>
+
+<h2>What is detected and reported</h2>
+<p>Images, diagrams (dense vector graphics), scanned pages, multi-column layouts, complex tables (merged or irregular cells),
+math notation, footnotes, undecodable characters, missing links, empty pages and extraction exceptions. See
+<a href="quality-reports.html">Quality reports</a> for every category.</p>
+
+<h2>Converted file format</h2>
+<pre><code>---
+title: "Annual Report 2025"
+source_file: "Annual_Report.pdf"
+google_drive_file_id: "1AbC..."
+pdfmd_source_key: 3f2a9c0b1d4e5f60
+pages: 12
+converted_at: "2026-01-01T12:00:00+01:00"
+converter: "pdfmd 1.0.0"
+quality_assessment: "Passed with warnings"
+quality_report: "../reports/Annual_Report_conversion_report.md"
+---
+&lt;!-- pdfmd:page 1 --&gt;
+
+# Annual Report 2025
+...</code></pre>
+<p>Partial conversions start with a visible warning block. Text recovered by OCR or pdfplumber is preceded by an
+HTML comment that names the method, so it is distinguishable from native extraction.</p>
+
+<h2>OCR</h2>
+<ul>
+<li>Opt-in with <code>--ocr</code>; applied only to pages detected as image-only (little or no text, image covering ≥ 50% of the page).</li>
+<li>Runs locally with Tesseract. No page images or text leave your computer.</li>
+<li>The report records the mean confidence and lists low-confidence words (&lt; 60%). Mean confidence below 85% is a warning, below 60% critical.</li>
+<li>OCR cannot recover layout (tables, headings) from scans; such pages need manual review.</li>
+</ul>
+
+<h2>Recovery rules</h2>
+<ul>
+<li>If fewer than 90% of a page's text-layer words appear in the Markdown, pdfplumber text is tried and used only if it covers clearly more.</li>
+<li>If column blocks are out of order, the page is re-extracted in column mode and used only if order improves without losing text.</li>
+<li>If the primary engine crashes, all pages fall back to pdfplumber and the failure is reported.</li>
+<li>Tables found by pdfplumber but missing in the Markdown are <em>not</em> inserted automatically (to avoid duplicating text);
+a ready-made Markdown table is included in the report as a suggested correction.</li>
+</ul>
+<footer class="page-footer">
+  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
+  <span><a href="architecture.html">← Architecture</a> · <a href="quality-reports.html">Quality reports →</a></span>
+</footer>
+</main>
+</div>
+</body>
+</html>

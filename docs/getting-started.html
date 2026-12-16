@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="pdfmd documentation: Getting Started">
+<title>Getting Started · pdfmd</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="topbar">
+  <button id="nav-toggle" class="icon-btn" type="button" aria-controls="sidebar" aria-expanded="false">☰ Menu</button>
+  <a class="brand" href="index.html">pdf<span>md</span></a>
+  <span class="spacer"></span>
+  <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false">☾ Dark</button>
+</header>
+<div class="layout">
+<nav id="sidebar" class="sidebar" aria-label="Documentation">
+<ul>
+<li><a href="index.html">Home</a></li>
+<li><a href="installation.html">Installation</a></li>
+<li><a href="getting-started.html" aria-current="page">Getting started</a></li>
+<li><a href="configuration.html">Configuration</a></li>
+<li><a href="cli-reference.html">CLI reference</a></li>
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="conversion.html">Conversion</a></li>
+<li><a href="quality-reports.html">Quality reports</a></li>
+<li><a href="local-output.html">Local output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+</nav>
+<main id="content" tabindex="-1">
+<h1>Getting Started</h1>
+<p class="lead">This walkthrough converts a local PDF, reads the quality report, and then converts a Google Drive folder.</p>
+
+<h2>1. Convert a local PDF (no Google account needed)</h2>
+<pre><code>pdfmd convert-file --input "~/Documents/Annual Report.pdf"</code></pre>
+<p>Local conversion needs no authentication and never opens a network connection. The output is written to
+<code>./output/</code> in the current directory:</p>
+<pre class="tree"><code>output/
+├── converted/
+│   └── Annual_Report.md
+├── reports/
+│   └── Annual_Report_conversion_report.md
+└── manifests/
+    └── batch-20260101T120000000000Z.json</code></pre>
+<p>Convert every PDF in a local folder (add <code>--recursive</code> to include subfolders):</p>
+<pre><code>pdfmd convert-file --input ~/Documents/pdfs --recursive --output ~/Documents/ConvertedPDFs</code></pre>
+
+<h2>2. Read the quality report</h2>
+<p>Open <code>output/reports/Annual_Report_conversion_report.md</code>. The top line states the
+<strong>final assessment</strong> (<em>Passed</em>, <em>Passed with warnings</em>, <em>Failed quality checks</em> or
+<em>Processing failed</em>). Each finding lists the page, an excerpt, and a recommended action. Work through the
+<em>Review Checklist</em> section. See <a href="quality-reports.html">Quality reports</a>.</p>
+
+<h2>3. Scanned PDFs</h2>
+<p>If the report says a page is a <em>Scanned page</em>, install Tesseract and re-run with OCR. Because the earlier
+output exists, add <code>--overwrite</code>:</p>
+<pre><code>pdfmd convert-file --input scan.pdf --ocr --overwrite</code></pre>
+
+<h2>4. Convert a Google Drive folder</h2>
+<ol>
+<li>Create a Desktop OAuth client and save it as described in <a href="configuration.html#google-oauth">Configuration</a>.</li>
+<li>Authenticate once (opens your browser; only read-only access is requested):
+<pre><code>pdfmd auth login</code></pre></li>
+<li>Preview what would be converted, without downloading or writing anything:
+<pre><code>pdfmd convert --folder "https://drive.google.com/drive/folders/&lt;FOLDER_ID&gt;" --dry-run</code></pre></li>
+<li>Convert (top level only by default; add <code>--recursive</code> for subfolders):
+<pre><code>pdfmd convert --folder &lt;FOLDER_ID&gt; --recursive --output "/Users/me/Documents/ConvertedPDFs"</code></pre></li>
+</ol>
+<p>Each PDF is downloaded to a private temporary directory, converted locally, both output files are written and
+verified, and then the temporary PDF is deleted. Nothing is written back to Google Drive.</p>
+
+<h2>5. Automate</h2>
+<p>Use <code>--json</code> for machine-readable output and check the exit code (see
+<a href="cli-reference.html#exit-codes">exit codes</a>):</p>
+<pre><code>pdfmd convert --folder &lt;FOLDER_ID&gt; --json &gt; summary.json || echo "some documents need attention"</code></pre>
+<footer class="page-footer">
+  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
+  <span><a href="installation.html">← Installation</a> · <a href="configuration.html">Configuration →</a></span>
+</footer>
+</main>
+</div>
+</body>
+</html>

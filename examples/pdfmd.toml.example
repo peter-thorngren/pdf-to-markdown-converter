@@ -1,0 +1,20 @@
+# Example pdfmd configuration. Copy to ./pdfmd.toml (git-ignored) or to
+# <user config dir>/pdfmd/config.toml. All keys are optional.
+
+output_dir = "./output"
+converted_subdir = "converted"
+reports_subdir = "reports"
+recursive = false
+overwrite = false
+ocr = false
+ocr_language = "eng"     # e.g. "eng+deu"; requires matching Tesseract language packs
+ocr_dpi = 300
+retain_downloads = false
+log_level = "INFO"
+write_log_file = false
+write_manifest = true
+page_markers = true
+include_headers_footers = true
+max_retries = 5
+# credentials_file = "/path/outside/the/repo/credentials.json"
+# token_file = "/path/outside/the/repo/token.json"
