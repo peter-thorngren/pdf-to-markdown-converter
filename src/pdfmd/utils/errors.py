@@ -55,8 +55,8 @@ class DownloadError(DriveError):
     """A PDF could not be downloaded or the download was incomplete."""
 
 
-class ReadOnlyViolationError(DriveError):
-    """Raised if any code path attempts a non read-only Drive operation."""
+class UploadError(DriveError):
+    """Converted output could not be uploaded to Google Drive."""
 
 
 # --- Conversion ----------------------------------------------------------------

@@ -23,6 +23,7 @@
 <li><a href="installation.html">Installation</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="configuration.html">Configuration</a></li>
+<li><a href="oauth-clients.html">OAuth clients</a></li>
 <li><a href="cli-reference.html">CLI reference</a></li>
 <li><a href="architecture.html">Architecture</a></li>
 <li><a href="conversion.html">Conversion</a></li>
@@ -42,7 +43,7 @@
 <ul>
 <li>both output files exist in the PDF's own folder under <code>converted/</code> and <code>reports/</code>;</li>
 <li>expected text, special characters, six headings, bullet list, numbered list, table and two links;</li>
-<li>all five report sections, one recommendation per finding, and a stated final assessment;</li>
+<li>the five report sections, one recommendation per finding, and a stated final assessment;</li>
 <li>a second run without <code>--overwrite</code> leaves the files untouched;</li>
 <li>no temporary files are left behind.</li>
 </ul>
@@ -68,7 +69,8 @@ python scripts/check_secrets.py          # no credentials in the repository</cod
 <tr><td>Unit (text, Markdown, naming, output writer, config, retry, logging, quality, reports)</td><td><code>tests/unit/</code></td></tr>
 <tr><td>Conversion regression and difficult cases</td><td><code>tests/integration/test_conversion.py</code></td></tr>
 <tr><td>Batch pipeline, filesystem, partial failures</td><td><code>tests/integration/test_pipeline.py</code></td></tr>
-<tr><td>Google Drive mock tests and read-only isolation</td><td><code>tests/integration/test_drive.py</code></td></tr>
+<tr><td>Google Drive mock tests and scope checks</td><td><code>tests/integration/test_drive.py</code></td></tr>
+<tr><td>Uploading output to Google Drive</td><td><code>tests/integration/test_upload.py</code></td></tr>
 <tr><td>OAuth handling</td><td><code>tests/integration/test_auth.py</code></td></tr>
 <tr><td>CLI</td><td><code>tests/test_cli.py</code></td></tr>
 <tr><td>Documentation and security</td><td><code>tests/test_docs_and_security.py</code></td></tr>
@@ -81,17 +83,18 @@ headings, paragraphs, lists, table, links, special characters), a two-column art
 a scanned (image-only) page, an embedded image, a merged-cell table, an invisible link, a corrupted PDF, a non-PDF and
 an encrypted PDF.</p>
 
-<h3>Google Drive isolation</h3>
-<p>Drive tests use an in-memory fake implementing only <code>list</code>, <code>get</code> and <code>get_media</code>. Tests verify the
-read-only scope, that the proxy rejects every write method and other resources, that the source code contains no upload
-or write calls, that only read calls are issued during a full batch, and that local conversion works with networking disabled.</p>
+<h3>Google Drive access</h3>
+<p>Drive tests use an in-memory fake implementing <code>list</code>, <code>get</code>, <code>get_media</code>, <code>create</code> and <code>update</code>. Tests verify the
+read/write <code>drive</code> scope, that tokens with other scopes are rejected, that a conversion batch without <code>--upload</code> only issues read
+calls, that uploads reuse the correct folder and update instead of duplicating, and that upload failures preserve local output.
+Local conversion is also tested with networking disabled.</p>
 
 <h2>Continuous integration</h2>
 <p>GitHub Actions (<code>.github/workflows/ci.yml</code>) runs on Linux, macOS and Windows with Python 3.12 and 3.13:
 installation, Ruff, mypy, the test suite with coverage, <code>pdfmd test</code>, documentation validation and the secret scan.
 CI never needs personal Google credentials.</p>
 <footer class="page-footer">
-  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
+  <span>pdfmd 1.0.0 · Local-first output; Drive upload is opt-in.</span>
   <span><a href="local-output.html">← Local output</a> · <a href="troubleshooting.html">Troubleshooting →</a></span>
 </footer>
 </main>

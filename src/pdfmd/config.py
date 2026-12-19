@@ -25,10 +25,10 @@ from pydantic_settings import (
 
 from pdfmd import APP_NAME
 
-# The only OAuth scope the application ever requests. It is a constant, not a
-# setting, so that configuration cannot widen Drive access.
-DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
-DRIVE_SCOPES: tuple[str, ...] = (DRIVE_READONLY_SCOPE,)
+# The only OAuth scope the application ever requests: full read/write Drive
+# access. It is a constant, not a setting.
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
+DRIVE_SCOPES: tuple[str, ...] = (DRIVE_SCOPE,)
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     ocr_language: str = "eng"
     ocr_dpi: int = Field(default=300, ge=72, le=600)
     retain_downloads: bool = False
+    drive_upload: bool = False
+    drive_output_folder: str = Field(
+        default="output", description="Drive subfolder (next to each PDF) for uploaded Markdown"
+    )
     log_level: LogLevel = "INFO"
     write_log_file: bool = False
     write_manifest: bool = True
@@ -89,7 +93,13 @@ class Settings(BaseSettings):
         description="Cached OAuth token (never commit)",
     )
 
-    @field_validator("converted_subdir", "reports_subdir", "manifests_subdir", "logs_subdir")
+    @field_validator(
+        "converted_subdir",
+        "reports_subdir",
+        "manifests_subdir",
+        "logs_subdir",
+        "drive_output_folder",
+    )
     @classmethod
     def _simple_subdir(cls, value: str) -> str:
         if not value or value in {".", ".."} or "/" in value or "\\" in value or ":" in value:
@@ -134,7 +144,7 @@ class Settings(BaseSettings):
         data["temp_dir"] = str(self.effective_temp_dir)
         data["credentials_file"] = f"{self.credentials_file} ({_presence(self.credentials_file)})"
         data["token_file"] = f"{self.token_file} ({_presence(self.token_file)})"
-        data["google_drive_access"] = "read-only (" + ", ".join(DRIVE_SCOPES) + ")"
+        data["google_drive_access"] = "read/write (" + ", ".join(DRIVE_SCOPES) + ")"
         data["config_file"] = str(type(self)._toml_file) if type(self)._toml_file else None
         return data
 

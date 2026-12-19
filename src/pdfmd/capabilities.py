@@ -38,10 +38,16 @@ def list_capabilities(settings: Settings) -> list[Capability]:
             detail="PyMuPDF4LLM primary engine; works fully offline",
         ),
         Capability(
-            name="Google Drive read-only access",
+            name="Google Drive read/write access",
             available=google,
             detail=f"scope {DRIVE_SCOPES[0]}; "
             + ("OAuth client configured" if creds else "OAuth client file not configured yet"),
+        ),
+        Capability(
+            name="Upload to Google Drive",
+            available=google,
+            detail=f"--upload copies Markdown to a '{settings.drive_output_folder}' "
+            "subfolder next to each PDF",
         ),
         Capability(
             name="Batch processing",

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from pdfmd.config import DRIVE_READONLY_SCOPE, DRIVE_SCOPES, load_settings
+from pdfmd.config import DRIVE_SCOPE, DRIVE_SCOPES, load_settings
 from pdfmd.utils.errors import ConfigurationError
 from pdfmd.utils.logging import JsonFormatter, configure_logging, get_logger, redact
 from pdfmd.utils.retry import is_transient, retry_call
@@ -122,12 +122,12 @@ def test_defaults() -> None:
     assert (s.converted_subdir, s.reports_subdir) == ("converted", "reports")
     assert not s.recursive and not s.overwrite and not s.ocr and not s.retain_downloads
     assert s.log_level == "INFO"
-    assert s.drive_scopes == (DRIVE_READONLY_SCOPE,)
+    assert s.drive_scopes == (DRIVE_SCOPE,)
     assert s.effective_temp_dir.is_dir()
 
 
-def test_readonly_scope_constant() -> None:
-    assert DRIVE_SCOPES == ("https://www.googleapis.com/auth/drive.readonly",)
+def test_read_write_scope_constant() -> None:
+    assert DRIVE_SCOPES == ("https://www.googleapis.com/auth/drive",)
 
 
 def test_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -174,6 +174,13 @@ def test_missing_config_file(tmp_path: Path) -> None:
 def test_invalid_subdir(bad: str) -> None:
     with pytest.raises(ConfigurationError):
         load_settings(converted_subdir=bad)
+    with pytest.raises(ConfigurationError):
+        load_settings(drive_output_folder=bad)
+
+
+def test_drive_upload_defaults() -> None:
+    s = load_settings()
+    assert s.drive_upload is False and s.drive_output_folder == "output"
 
 
 def test_invalid_values() -> None:
@@ -192,4 +199,4 @@ def test_public_dict_has_no_secrets(isolated_env: Path) -> None:
     dumped = json.dumps(data, default=str)
     assert "supersecret" not in dumped and "1//secret" not in dumped
     assert "present" in data["credentials_file"]
-    assert data["google_drive_access"].startswith("read-only")
+    assert data["google_drive_access"].startswith("read/write")

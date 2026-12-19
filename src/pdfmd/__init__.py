@@ -1,7 +1,7 @@
 """PDF to Markdown Converter (pdfmd).
 
-Google Drive is used strictly as a read-only input source. All generated
-Markdown files and quality reports are written to the local filesystem only.
+Google Drive is accessed with the full read/write ``drive`` scope. All generated
+Markdown files and quality reports are written to the local filesystem.
 """
 
 __version__ = "1.0.0"

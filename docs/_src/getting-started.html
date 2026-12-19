@@ -29,15 +29,19 @@ output exists, add <code>--overwrite</code>:</p>
 <h2>4. Convert a Google Drive folder</h2>
 <ol>
 <li>Create a Desktop OAuth client and save it as described in <a href="configuration.html#google-oauth">Configuration</a>.</li>
-<li>Authenticate once (opens your browser; only read-only access is requested):
+<li>Authenticate once (opens your browser; read/write Drive access is requested):
 <pre><code>pdfmd auth login</code></pre></li>
 <li>Preview what would be converted, without downloading or writing anything:
 <pre><code>pdfmd convert --folder "https://drive.google.com/drive/folders/&lt;FOLDER_ID&gt;" --dry-run</code></pre></li>
 <li>Convert (top level only by default; add <code>--recursive</code> for subfolders):
 <pre><code>pdfmd convert --folder &lt;FOLDER_ID&gt; --recursive --output "/Users/me/Documents/ConvertedPDFs"</code></pre></li>
+<li>Optionally upload the verified Markdown and quality report pair next to each PDF:
+<pre><code>pdfmd convert --folder &lt;FOLDER_ID&gt; --recursive --upload --overwrite</code></pre></li>
 </ol>
 <p>Each PDF is downloaded to a private temporary directory, converted locally, both output files are written and
-verified, and then the temporary PDF is deleted. Nothing is written back to Google Drive.</p>
+verified, and then the temporary PDF is deleted. With <code>--upload</code>, only that verified pair is copied to
+an idempotently reused <code>output</code> folder next to the source PDF. Local manifests, logs and retained downloads
+are never uploaded, and the source PDF is never modified, moved or deleted.</p>
 
 <h2>5. Automate</h2>
 <p>Use <code>--json</code> for machine-readable output and check the exit code (see

@@ -1,0 +1,171 @@
+<p class="lead">This guide explains how Google OAuth clients are configured and how pdfmd uses the
+client file, authorization code, refresh token and access token. It applies to the installed desktop
+application flow used by the <code>pdfmd auth</code> commands.</p>
+
+<div class="callout warn"><strong>Use an OAuth client of type Desktop app.</strong> pdfmd does not
+currently authenticate with a service account, API key, web-application client or mobile client.
+Choose <em>Desktop app</em> when Google Cloud asks for the OAuth client application type.</div>
+
+<h2>What the OAuth files are</h2>
+<table>
+<thead><tr><th>Item</th><th>Created by</th><th>Purpose</th><th>Default location</th></tr></thead>
+<tbody>
+<tr><td><code>credentials.json</code></td><td>You, by downloading a Google Cloud OAuth client</td><td>Identifies this installed application to Google. It contains the client ID, client secret and installed-app OAuth endpoints. It is not proof that a user has signed in.</td><td>The pdfmd user config directory</td></tr>
+<tr><td><code>token.json</code></td><td>pdfmd after a successful browser login</td><td>Stores the user's granted scopes, access token and, when Google issues one, refresh token. It represents authorization for one Google account.</td><td>The pdfmd user config directory</td></tr>
+<tr><td>Access token</td><td>Google during login or refresh</td><td>A short-lived bearer token attached to Drive API requests.</td><td>Inside <code>token.json</code>; pdfmd does not print it</td></tr>
+<tr><td>Refresh token</td><td>Google during consent</td><td>Lets pdfmd obtain a new short-lived access token without opening the browser again.</td><td>Inside <code>token.json</code>, when issued</td></tr>
+</tbody>
+</table>
+
+<p>The client file and the user token have different roles. Replacing the client file does not grant
+access to a Drive account, and copying an authorized-user token to a different machine is not a
+substitute for completing the login flow there.</p>
+
+<h2 id="create-client">Create a Desktop OAuth client</h2>
+<ol>
+<li>Open <strong>Google Cloud Console</strong> and create or select the project that will own the OAuth client.</li>
+<li>Open <strong>APIs &amp; Services → Library</strong>, find <strong>Google Drive API</strong>, and enable it.</li>
+<li>Open the project's OAuth consent screen or Google Auth Platform configuration.</li>
+<li>Choose the audience appropriate for the account:
+  <ul>
+    <li>For a personal Google account, select <em>External</em>. If the project is left in testing, add the Google account as a test user.</li>
+    <li>For a Google Workspace account, use the project policy permitted by the organization. An administrator may require an <em>Internal</em> audience or an approved app.</li>
+  </ul>
+</li>
+<li>Enter the app name, user-support email and developer contact details requested by Google.</li>
+<li>Add <code>https://www.googleapis.com/auth/drive</code> to the data-access scopes. This is the only
+scope pdfmd requests, and the value is fixed in the application.</li>
+<li>Create credentials with <strong>OAuth client ID → Desktop app</strong>. Give it a recognizable
+name, such as <code>pdfmd-desktop</code>.</li>
+<li>Download the JSON and save it as <code>credentials.json</code> in the location displayed by
+<code>pdfmd config show</code>.</li>
+</ol>
+
+<div class="callout warn"><strong>The full Drive scope is broad.</strong> It permits read/write access
+to files the signed-in account can reach. Use a dedicated Google account when practical, grant only
+necessary file/folder access, and review the account and consent-screen policy before production use.
+pdfmd never modifies, moves or deletes the source PDFs, but the account scope itself is read/write.</div>
+
+<h2>Default and custom file locations</h2>
+<p>Run this first; it shows effective paths and whether each file exists without printing secrets:</p>
+<pre><code>pdfmd config show
+pdfmd auth status</code></pre>
+<table>
+<thead><tr><th>Platform</th><th>Default user config directory</th></tr></thead>
+<tbody>
+<tr><td>Windows</td><td><code>%APPDATA%\pdfmd</code></td></tr>
+<tr><td>macOS</td><td><code>~/Library/Application Support/pdfmd</code></td></tr>
+<tr><td>Linux</td><td><code>~/.config/pdfmd</code></td></tr>
+</tbody>
+</table>
+<p>The default files are <code>credentials.json</code> and <code>token.json</code> inside that directory.
+To use another location, configure either environment variables or TOML:</p>
+<pre><code># PowerShell
+$env:PDFMD_CREDENTIALS_FILE = "C:\secure\pdfmd\credentials.json"
+$env:PDFMD_TOKEN_FILE = "C:\secure\pdfmd\token.json"
+
+# pdfmd.toml
+credentials_file = "/secure/pdfmd/credentials.json"
+token_file = "/secure/pdfmd/token.json"</code></pre>
+<p>The normal precedence is command-line/config overrides, environment variables, <code>.env</code>,
+TOML and then built-in defaults. Keep these files outside the source repository and never paste their
+contents into an issue, log or support message.</p>
+
+<h2 id="authorization-flow">How authorization works in pdfmd</h2>
+<ol>
+<li><code>pdfmd auth login</code> reads the Desktop client JSON with
+<code>InstalledAppFlow.from_client_secrets_file</code>.</li>
+<li>pdfmd requests exactly <code>https://www.googleapis.com/auth/drive</code>.</li>
+<li>The installed-app flow starts a short-lived local callback server. With the default options it
+opens the browser; <code>--port 0</code> asks the operating system for an available port.</li>
+<li>The browser shows Google's account, consent and restricted-scope warnings. The user signs in and
+approves access. The browser returns an authorization result to the local callback server.</li>
+<li>Google's OAuth library exchanges the authorization result for user credentials.</li>
+<li>pdfmd verifies that the granted scope set is exactly the fixed Drive scope.</li>
+<li>The resulting user token is written atomically to <code>token_file</code>. The directory is
+owner-only where supported, and the temporary file/token uses mode <code>0600</code> before replacement.</li>
+</ol>
+<pre><code>pdfmd auth login
+pdfmd auth status
+pdfmd health --network</code></pre>
+<p>On later runs, pdfmd reads <code>token.json</code>. If the access token is still valid, it uses it
+immediately. If it expired and a refresh token exists, pdfmd refreshes it through Google's token
+endpoint and atomically saves the updated token. A successful refresh does not normally require the
+browser.</p>
+
+<h2>How credentials are used for Drive requests</h2>
+<p>After loading valid user credentials, pdfmd creates a raw Google Drive v3 service and attaches
+those credentials to every API request. The conversion command then:</p>
+<ol>
+<li>Lists the selected folder and any requested subfolders, excluding trashed items.</li>
+<li>Downloads PDF files into a private local temporary directory.</li>
+<li>Converts and writes the verified local output pair.</li>
+<li>If <code>--upload</code> is enabled, creates or reuses the destination <code>output</code> folder
+and creates/updates the converted Markdown and report. Other local artifacts are not uploaded.</li>
+</ol>
+<p>The same authorization remains active only for the current authenticated Google account. Drive
+folder sharing, download restrictions, shared-drive policy and the account's file permissions still
+apply; OAuth authorization does not make inaccessible files accessible.</p>
+
+<h2>Common login outcomes</h2>
+<ul>
+<li><code>invalid_grant</code> normally means the refresh token is expired, revoked or no longer
+valid for the client. Delete only the local token and repeat login:</li>
+</ul>
+<pre><code>pdfmd auth logout
+pdfmd auth login
+pdfmd auth status
+pdfmd health --network</code></pre>
+<ul>
+<li><code>access_denied</code> means Google did not grant consent. Check the selected account, consent
+screen test users and Workspace policy.</li>
+<li><code>redirect_uri_mismatch</code> usually means the client is not a Desktop app. Download and
+install a fresh Desktop-client JSON.</li>
+<li><code>OAuth client file not found</code> is a path/configuration problem, not a Google account
+problem. Run <code>pdfmd config show</code> and put <code>credentials.json</code> at that path.</li>
+</ul>
+
+<h2>Headless, remote and container use</h2>
+<pre><code>pdfmd auth login --no-browser --port 8765</code></pre>
+<p>This prints the authorization URL while the local callback server listens on the chosen port.
+Open the URL on a machine with a browser, and ensure that browser's callback to <code>localhost</code>
+can return to the machine running pdfmd. For an SSH session, forward the same port, for example:</p>
+<pre><code># Run on the local machine before the SSH login
+ssh -L 8765:localhost:8765 user@remote-host</code></pre>
+<p>The browser's localhost refers to the browser machine, so the port-forwarded end must reach the
+callback port on the remote machine. Desktop clients generally do not require adding a custom redirect
+URI for this installed-app flow. If a deployed environment cannot receive a localhost callback,
+complete login on a trusted machine and provision the resulting user token only through an approved
+secure mechanism; do not email or commit it.</p>
+
+<h2>Verify, rotate, revoke and log out</h2>
+<pre><code>pdfmd auth status --json
+pdfmd config show
+pdfmd health --network
+pdfmd auth logout</code></pre>
+<ul>
+<li><strong>Status:</strong> checks local file presence, validity, refreshability and exact scope.</li>
+<li><strong>Health:</strong> <code>--network</code> performs a real Drive API connectivity check.</li>
+<li><strong>Logout:</strong> deletes only the local <code>token.json</code>; it does not delete OAuth
+clients, revoke a grant in Google, or change Drive files.</li>
+<li><strong>Revoke:</strong> remove pdfmd's access from the signed-in Google account's third-party
+app/access settings, then run <code>pdfmd auth logout</code>.</li>
+<li><strong>Rotate the client secret:</strong> create/download the replacement Desktop client,
+replace <code>credentials.json</code>, then log out and log in again to obtain a token associated
+with the intended client.</li>
+</ul>
+
+<h2>Security checklist</h2>
+<ul>
+<li>Never commit <code>credentials.json</code>, <code>token.json</code>, a copied token, <code>.env</code>
+or downloaded PDFs. The repository's secret scan and <code>.gitignore</code> cover the usual names.</li>
+<li>Restrict the directory and files to the account running pdfmd. On shared systems, do not use a
+group-readable token directory.</li>
+<li>Confirm the browser account shown by Google before approving the consent screen.</li>
+<li>Do not weaken the scope check or replace the Desktop client with an unrelated JSON shape.</li>
+<li>Treat <code>pdfmd health</code> logs and command errors as diagnostics, not as permission to copy
+tokens into chat or tickets. pdfmd redacts obvious token/secret patterns from its own logs.</li>
+</ul>
+
+<p>See <a href="troubleshooting.html#google-authentication">Google authentication troubleshooting</a>
+for specific error messages and recovery procedures.</p>

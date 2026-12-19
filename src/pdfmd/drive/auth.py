@@ -1,9 +1,7 @@
-"""Google OAuth 2.0 for read-only Drive access.
+"""Google OAuth 2.0 for read/write Drive access.
 
-Only the ``drive.readonly`` scope is ever requested. ``drive.file`` would not
-expose existing files and ``drive.metadata.readonly`` cannot download
-content, so ``drive.readonly`` is the minimum scope that can list a folder and
-download its existing PDFs. Tokens are cached in the user config directory
+Only the full ``drive`` scope is requested, which allows reading and writing any
+file the user can access. Tokens are cached in the user config directory
 (outside the repository) with owner-only permissions.
 """
 
@@ -35,7 +33,7 @@ class AuthStatus(BaseModel):
     expired: bool | None = None
     refreshable: bool | None = None
     scopes: list[str] = []
-    read_only: bool | None = None
+    scopes_valid: bool | None = None
     message: str = ""
 
 
@@ -44,7 +42,7 @@ def _check_scopes(granted: list[str] | tuple[str, ...] | None) -> None:
     if granted_set and granted_set != set(DRIVE_SCOPES):
         raise AuthenticationError(
             "Stored token has unexpected scopes "
-            f"({', '.join(sorted(granted_set))}); only read-only access is allowed. "
+            f"({', '.join(sorted(granted_set))}); expected {', '.join(DRIVE_SCOPES)}. "
             "Run 'pdfmd auth logout' and 'pdfmd auth login' again."
         )
 
@@ -107,14 +105,14 @@ def load_credentials(settings: Settings, *, refresh: bool = True) -> Any:
 
 
 def login(settings: Settings, *, open_browser: bool = True, port: int = 0) -> Any:
-    """Run the installed-app OAuth flow in the local browser (read-only scope)."""
+    """Run the installed-app OAuth flow in the local browser (read/write scope)."""
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     secrets = settings.credentials_file
     if not secrets.is_file():
         raise ConfigurationError(
             f"OAuth client file not found: {secrets}. Download a Desktop OAuth client JSON "
-            "from Google Cloud Console and save it there (see docs/configuration.html)."
+            "from Google Cloud Console and save it there (see docs/oauth-clients.html)."
         )
     try:
         flow = InstalledAppFlow.from_client_secrets_file(str(secrets), scopes=list(DRIVE_SCOPES))
@@ -123,12 +121,12 @@ def login(settings: Settings, *, open_browser: bool = True, port: int = 0) -> An
     creds = flow.run_local_server(
         port=port,
         open_browser=open_browser,
-        authorization_prompt_message="Open this URL to authorise read-only Drive access: {url}",
-        success_message="pdfmd is authorised (read-only). You can close this window.",
+        authorization_prompt_message="Open this URL to authorise read/write Drive access: {url}",
+        success_message="pdfmd is authorised (read/write). You can close this window.",
     )
     _check_scopes(list(creds.scopes or DRIVE_SCOPES))
     save_token(creds, settings.token_file)
-    log.info("Saved read-only Google Drive token to %s", settings.token_file)
+    log.info("Saved read/write Google Drive token to %s", settings.token_file)
     return creds
 
 
@@ -150,7 +148,10 @@ def auth_status(settings: Settings) -> AuthStatus:
     if not status.token_present:
         status.message = "Not authenticated. Run 'pdfmd auth login'."
         if not status.credentials_present:
-            status.message = "OAuth client file missing; see docs/configuration.html, then run 'pdfmd auth login'."
+            status.message = (
+                "OAuth client file missing; see docs/oauth-clients.html, "
+                "then run 'pdfmd auth login'."
+            )
         return status
     try:
         info = json.loads(settings.token_file.read_text(encoding="utf-8"))
@@ -158,7 +159,7 @@ def auth_status(settings: Settings) -> AuthStatus:
         status.message = f"Token file unreadable: {exc}"
         return status
     status.scopes = list(info.get("scopes") or [])
-    status.read_only = set(status.scopes) <= set(DRIVE_SCOPES) if status.scopes else None
+    status.scopes_valid = set(status.scopes) == set(DRIVE_SCOPES) if status.scopes else None
     status.refreshable = bool(info.get("refresh_token"))
     try:
         from google.oauth2.credentials import Credentials
@@ -167,7 +168,7 @@ def auth_status(settings: Settings) -> AuthStatus:
         status.expired = bool(creds.expired)
         status.authenticated = bool(creds.valid or (creds.expired and creds.refresh_token))
         status.message = (
-            "Authenticated (read-only)."
+            "Authenticated (read/write)."
             if creds.valid
             else "Access token expired; it will be refreshed automatically."
             if status.authenticated
@@ -175,7 +176,9 @@ def auth_status(settings: Settings) -> AuthStatus:
         )
     except (ValueError, KeyError) as exc:
         status.message = f"Token invalid: {exc}"
-    if status.read_only is False:
+    if status.scopes_valid is False:
         status.authenticated = False
-        status.message = "Token has non read-only scopes and will be rejected. Run 'pdfmd auth logout' then login."
+        status.message = (
+            "Token has unexpected scopes and will be rejected. Run 'pdfmd auth logout' then login."
+        )
     return status

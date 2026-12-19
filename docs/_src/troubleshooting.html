@@ -1,18 +1,46 @@
 <p class="lead">Start with <code>pdfmd health</code>; it pinpoints most environment problems.</p>
 
-<h2>Authentication</h2>
+<h2 id="google-authentication">Google authentication</h2>
+<p>For setup and the exact application flow, read <a href="oauth-clients.html">OAuth clients and
+authentication</a>. Start every diagnosis with these non-secret checks:</p>
+<pre><code>pdfmd config show
+pdfmd auth status --json
+pdfmd health --network</code></pre>
 <table>
 <thead><tr><th>Message</th><th>Cause and remedy</th></tr></thead>
 <tbody>
-<tr><td>OAuth client file not found</td><td>Download the Desktop OAuth client JSON and save it at the path shown by <code>pdfmd config show</code> (see <a href="configuration.html#google-oauth">Configuration</a>).</td></tr>
-<tr><td>Invalid OAuth client file</td><td>The JSON is not a Desktop ("installed") client. Create a new <em>Desktop app</em> client.</td></tr>
-<tr><td>Not authenticated with Google Drive</td><td>Run <code>pdfmd auth login</code>.</td></tr>
-<tr><td>Authorization has expired or was revoked</td><td>Run <code>pdfmd auth login</code>. Consent screens in <em>Testing</em> mode issue refresh tokens that expire after 7 days.</td></tr>
-<tr><td>Stored token has unexpected scopes</td><td>A token with broader scopes was found and rejected. Run <code>pdfmd auth logout</code>, then <code>pdfmd auth login</code>.</td></tr>
-<tr><td>access_denied in the browser</td><td>Add your account as a test user on the OAuth consent screen.</td></tr>
-<tr><td>Browser cannot reach localhost</td><td>Use <code>pdfmd auth login --no-browser --port 8765</code> and forward that port (e.g. <code>ssh -L 8765:localhost:8765</code>).</td></tr>
+<tr><td>OAuth client file not found</td><td>The configured <code>credentials_file</code> does not exist. Download a <strong>Desktop app</strong> OAuth client and save it at the path shown by <code>pdfmd config show</code>. Do not use an API key, service-account JSON or Web application client.</td></tr>
+<tr><td>Invalid OAuth client file</td><td>The JSON has the wrong shape or is damaged. Download a fresh Desktop client JSON; verify the destination path; run <code>pdfmd auth logout</code> and <code>pdfmd auth login</code>. Avoid editing the JSON manually.</td></tr>
+<tr><td>invalid_client / deleted_client / unauthorized_client</td><td>Google does not recognize the client or project configuration. Check that the correct project owns the client, the Drive API is enabled, the client was not deleted/disabled, and the downloaded JSON is current. Replace it and log in again.</td></tr>
+<tr><td>redirect_uri_mismatch</td><td>A Web application client was probably created instead of an installed <em>Desktop app</em>. Replace <code>credentials.json</code> with a Desktop client. For an installed flow, pdfmd owns the loopback callback; do not add unrelated web redirect URIs.</td></tr>
+<tr><td>Not authenticated with Google Drive</td><td>No local token exists. Run <code>pdfmd auth login</code>, then verify with <code>pdfmd auth status</code>.</td></tr>
+<tr><td>Authorization has expired or was revoked / invalid_grant</td><td>The user revoked access, the refresh token is no longer usable, or consent/testing-policy changes invalidated it. Run <code>pdfmd auth logout</code>, then <code>pdfmd auth login</code>.</td></tr>
+<tr><td>Stored token has unexpected scopes</td><td>The token scope set does not exactly match pdfmd's fixed <code>drive</code> scope. Run <code>pdfmd auth logout</code>, then log in again. Do not edit the token's <code>scopes</code> field by hand.</td></tr>
+<tr><td>access_denied in the browser</td><td>The wrong account was selected, the project is in testing and the account is not a test user, or Workspace policy blocked the app. Cancel, add the account as a test user or obtain administrator approval, and retry with the intended account.</td></tr>
+<tr><td>Google says the app is not verified</td><td>The full Drive scope is restricted and Google can show an unverified-app warning. For personal testing, continue only if you control the client project. For organizational production, follow its verification and administrator-approval process.</td></tr>
+<tr><td>Browser cannot reach localhost</td><td>The installed-app callback server is on another machine or a firewall blocks it. Use <code>pdfmd auth login --no-browser --port 8765</code> and forward that exact port (for example <code>ssh -L 8765:localhost:8765</code>).</td></tr>
+<tr><td>Login succeeds, but the wrong Drive account is used</td><td>The cached token belongs to another Google account. Run <code>pdfmd auth logout</code> and sign in again with the account that can access the folder.</td></tr>
+<tr><td>Token file unreadable / token invalid</td><td>The file is truncated, manually edited, from another implementation, or unreadable by the account. Run <code>pdfmd auth logout</code> and repeat login. Do not expose or paste the file.</td></tr>
+<tr><td>401 rejected credentials</td><td>Google rejected the access token. Reauthenticate with <code>pdfmd auth logout</code> and <code>pdfmd auth login</code>. Use <code>health --network</code> to separate authentication from folder/file permission errors.</td></tr>
 </tbody>
 </table>
+
+<h3>How to reset only local authentication</h3>
+<pre><code>pdfmd auth logout
+pdfmd auth login
+pdfmd auth status
+pdfmd health --network</code></pre>
+<p>This preserves <code>credentials.json</code>, converted output and all Drive files. It removes only
+pdfmd's local user token. If the client itself is wrong, replace <code>credentials.json</code> with a
+newly downloaded Desktop client before logging in again.</p>
+
+<h3>How to distinguish authentication from Drive permission errors</h3>
+<ul>
+<li><code>401</code>, <code>invalid_grant</code> and token messages indicate authentication; relogin is the normal recovery.</li>
+<li><code>404</code> usually means the item ID is wrong, trashed, or the signed-in account cannot see it.</li>
+<li><code>403</code> with an access/permission reason usually means the account lacks download/write rights, or an organization/owner policy blocks the operation.</li>
+<li>Transient <code>429</code>, <code>5xx</code> and connection errors are availability problems; pdfmd retries them and does not require deleting a valid token.</li>
+</ul>
 
 <h2>Google Drive access</h2>
 <table>
@@ -24,6 +52,7 @@
 <tr><td>Rate limit persisted / Drive unavailable</td><td>pdfmd already retried with exponential backoff. Wait and retry; raise <code>max_retries</code> for flaky networks.</td></tr>
 <tr><td>The folder contains no PDF files</td><td>Use <code>--recursive</code> for subfolders. Google Docs are not PDFs and are ignored.</td></tr>
 <tr><td>Incomplete download / not a PDF</td><td>The network dropped or Drive returned an error page. Re-run; already converted files are skipped.</td></tr>
+<tr><td>Drive upload failed</td><td>Local output is safe. Check write permission and available space in the destination Drive folder, then rerun with <code>--upload --overwrite</code>.</td></tr>
 </tbody>
 </table>
 

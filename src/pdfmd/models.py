@@ -142,6 +142,7 @@ class SourceDocument(BaseModel):
     relative_path: str = ""
     local_path: Path | None = None
     drive_file_id: str | None = None
+    drive_parent_id: str | None = None
     size_bytes: int | None = None
     modified_time: str | None = None
 
@@ -171,6 +172,8 @@ class DocumentResult(BaseModel):
     page_count: int | None = None
     skipped_reason: str | None = None
     duration_seconds: float = 0.0
+    drive_upload_ids: list[str] = Field(default_factory=list)
+    upload_error: str | None = None
 
 
 class BatchSummary(BaseModel):
@@ -200,6 +203,14 @@ class BatchSummary(BaseModel):
     @property
     def skipped(self) -> int:
         return self.count(OutcomeKind.SKIPPED)
+
+    @property
+    def uploaded(self) -> int:
+        return sum(1 for r in self.results if r.drive_upload_ids)
+
+    @property
+    def upload_failed(self) -> int:
+        return sum(1 for r in self.results if r.upload_error)
 
     @property
     def total_warnings(self) -> int:

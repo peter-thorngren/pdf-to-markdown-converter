@@ -23,6 +23,7 @@
 <li><a href="installation.html">Installation</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="configuration.html" aria-current="page">Configuration</a></li>
+<li><a href="oauth-clients.html">OAuth clients</a></li>
 <li><a href="cli-reference.html">CLI reference</a></li>
 <li><a href="architecture.html">Architecture</a></li>
 <li><a href="conversion.html">Conversion</a></li>
@@ -66,6 +67,8 @@
 <tr><td><code>ocr_language</code></td><td><code>PDFMD_OCR_LANGUAGE</code></td><td><code>eng</code></td><td>Tesseract language code(s), e.g. <code>eng+deu</code>.</td></tr>
 <tr><td><code>ocr_dpi</code></td><td><code>PDFMD_OCR_DPI</code></td><td><code>300</code></td><td>Render resolution for OCR (72–600).</td></tr>
 <tr><td><code>retain_downloads</code></td><td><code>PDFMD_RETAIN_DOWNLOADS</code></td><td><code>false</code></td><td>Keep downloaded PDFs in <code>&lt;output&gt;/downloads/</code>.</td></tr>
+<tr><td><code>drive_upload</code></td><td><code>PDFMD_DRIVE_UPLOAD</code></td><td><code>false</code></td><td>Upload converted Markdown and reports to Drive (same as <code>--upload</code>).</td></tr>
+<tr><td><code>drive_output_folder</code></td><td><code>PDFMD_DRIVE_OUTPUT_FOLDER</code></td><td><code>output</code></td><td>Name of the Drive subfolder, next to each PDF, that receives uploads. A plain folder name.</td></tr>
 <tr><td><code>log_level</code></td><td><code>PDFMD_LOG_LEVEL</code></td><td><code>INFO</code></td><td>DEBUG, INFO, WARNING or ERROR.</td></tr>
 <tr><td><code>write_log_file</code></td><td><code>PDFMD_WRITE_LOG_FILE</code></td><td><code>false</code></td><td>Write JSON-lines log to <code>&lt;output&gt;/logs/pdfmd.log</code>.</td></tr>
 <tr><td><code>write_manifest</code></td><td><code>PDFMD_WRITE_MANIFEST</code></td><td><code>true</code></td><td>Write a JSON batch manifest (metadata only).</td></tr>
@@ -76,7 +79,7 @@
 <tr><td><code>token_file</code></td><td><code>PDFMD_TOKEN_FILE</code></td><td><code>&lt;config dir&gt;/token.json</code></td><td>Cached OAuth token (mode 0600). Never commit it.</td></tr>
 </tbody>
 </table>
-<p>Google Drive access is fixed to read-only; it is a constant, not a setting.</p>
+<p>Google Drive access is fixed to the read/write <code>drive</code> scope; it is a constant, not a setting.</p>
 
 <h3>Example <code>pdfmd.toml</code></h3>
 <pre><code>output_dir = "/Users/me/Documents/ConvertedPDFs"
@@ -87,10 +90,13 @@ write_log_file = true</code></pre>
 
 <h2 id="google-oauth">Google Drive authentication</h2>
 <p>pdfmd uses OAuth 2.0 for installed applications and requests exactly one scope:</p>
-<pre><code>https://www.googleapis.com/auth/drive.readonly</code></pre>
-<p>This is the narrowest scope that can list an existing folder and download the PDFs in it:
-<code>drive.file</code> only sees files created by the app, and <code>drive.metadata.readonly</code> cannot download
-content. No write scope is ever requested, and a cached token with any other scope is rejected.</p>
+<pre><code>https://www.googleapis.com/auth/drive</code></pre>
+<p>This scope grants full read and write access to every file the signed-in account can reach. A cached token
+with any other scope (including the older <code>drive.readonly</code> token from pdfmd 1.0) is rejected: run
+<code>pdfmd auth logout</code> and then <code>pdfmd auth login</code> to grant the new scope.</p>
+<p>For a complete explanation of client IDs and secrets, the Desktop app client, consent-screen
+configuration, localhost callbacks, token storage/refresh and common recovery procedures, see
+<a href="oauth-clients.html">OAuth clients and authentication</a>.</p>
 
 <h3>One-time Google Cloud setup</h3>
 <ol>
@@ -98,7 +104,7 @@ content. No write scope is ever requested, and a cached token with any other sco
 <li>Enable the <strong>Google Drive API</strong> for the project (APIs &amp; Services → Library).</li>
 <li>Configure the <strong>OAuth consent screen</strong> (APIs &amp; Services → OAuth consent screen / Google Auth Platform).
 For personal use choose <em>External</em>, keep it in <em>Testing</em>, and add your own Google account as a test user.</li>
-<li>Add the scope <code>.../auth/drive.readonly</code> to the consent screen's data access list.</li>
+<li>Add the scope <code>.../auth/drive</code> to the consent screen's data access list.</li>
 <li>Create credentials: <strong>OAuth client ID → Application type: Desktop app</strong>. Download the JSON file.</li>
 <li>Save it as the credentials file shown by <code>pdfmd config show</code> (default
 <code>~/.config/pdfmd/credentials.json</code> on Linux) or point <code>PDFMD_CREDENTIALS_FILE</code> at it.</li>
@@ -117,8 +123,8 @@ run <code>pdfmd auth login</code> again.</p>
 <code>.env</code> containing secrets. They live in your user config directory by default, outside the repository,
 and the repository's <code>.gitignore</code> excludes them as well.</div>
 <footer class="page-footer">
-  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
-  <span><a href="getting-started.html">← Getting started</a> · <a href="cli-reference.html">CLI reference →</a></span>
+  <span>pdfmd 1.0.0 · Local-first output; Drive upload is opt-in.</span>
+  <span><a href="getting-started.html">← Getting started</a> · <a href="oauth-clients.html">OAuth clients →</a></span>
 </footer>
 </main>
 </div>

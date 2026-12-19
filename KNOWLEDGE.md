@@ -1,10 +1,10 @@
 # pdfmd Project Knowledge
 
-> **Core rule:** Google Drive is a **read-only input source**. All converted Markdown
-> files and quality reports are written **exclusively to the local filesystem**. The
-> application contains no functionality that uploads, creates, modifies, renames,
-> moves, shares or deletes anything in Google Drive. The only network traffic at
-> runtime is Google OAuth and reading/downloading source PDFs.
+> **Core rule:** pdfmd has **read/write access** to Google Drive (full `drive`
+> scope). All converted Markdown files and quality reports are written to the
+> **local filesystem**. With `--upload` (`drive_upload`), they are also uploaded to an
+> `output` subfolder next to each source PDF in Drive; otherwise a run only lists and
+> downloads source PDFs. The only network traffic at runtime is Google OAuth and Drive API calls.
 
 This file is the persistent knowledge base for the project. Keep it current when
 behaviour, decisions or limitations change.
@@ -26,11 +26,12 @@ Version: 1.0.0. Licence: AGPL-3.0-or-later (required by the PyMuPDF dependency).
 ```
 cli.py ──► pipeline.BatchProcessor ──► Fetcher (LocalFetcher | drive.DriveFetcher)
                     │                         │
-                    │                         └─► drive.client (ReadOnlyDriveService proxy)
+                    │                         └─► drive.client (Drive v3 service)
                     ├─► conversion.engine.convert_pdf ─► extractor / ocr / markdown
                     │                                └─► quality.analyzer ─► detectors
                     ├─► quality.report (render report / failure report)
-                    └─► output.writer (paired atomic writes) ─► output.naming / directories
+                    ├─► output.writer (paired atomic writes) ─► output.naming / directories
+                    └─► drive.uploader (optional verified-pair upload)
 ```
 
 * `conversion/`, `quality/` and `output/` never import Drive or Google modules
@@ -59,16 +60,28 @@ downloads), cloud OCR/AI services (forbidden without authorisation).
 PyMuPDF is AGPL-3.0; therefore pdfmd is AGPL-3.0-or-later. A commercial PyMuPDF
 licence from Artifex would be needed for closed-source distribution.
 
-## 4. Google Drive read-only design
+## 4. Google Drive access design
 
-* Only scope: `https://www.googleapis.com/auth/drive.readonly` (constant
-  `config.DRIVE_SCOPES`, not configurable). `drive.file` cannot see existing files;
-  `drive.metadata.readonly` cannot download, so this is the minimum workable scope.
-* Stored tokens with any other scope are rejected (`drive/auth.py::_check_scopes`).
-* `ReadOnlyDriveService` allow-list proxy exposes only `files().list`, `files().get`,
-  `files().get_media`; everything else raises `ReadOnlyViolationError`.
-* Tests: AST scan of `src/` for upload/write primitives, proxy rejection tests, and a
-  full mocked batch asserting only read calls were issued.
+* Only scope: `https://www.googleapis.com/auth/drive` (full read/write; constant
+  `config.DRIVE_SCOPES`, not configurable). Chosen by the project owner on 2026-12-19
+  over `drive.readonly` + `drive.file`, which would only allow writing files the app
+  itself created.
+* Stored tokens with any other scope, including old `drive.readonly` tokens, are
+  rejected (`drive/auth.py::_check_scopes`); users must log out and log in again.
+* `build_service` returns the raw `googleapiclient` Drive v3 service; there is no
+  allow-list proxy, so any Drive API method can be called.
+* Tests: scope constant, scope rejection, and a full mocked batch asserting that a
+  conversion run without `--upload` only issues read calls.
+* Upload (`drive/uploader.py`, opt-in via `--upload`/`drive_upload`): after the local
+  pair is written and verified, both files go to `<PDF's Drive folder>/<drive_output_folder>/`
+  (default `output`), flat, using the local file names. `SourceDocument.drive_parent_id`
+  is the folder the PDF (or the shortcut to it) sits in. The output folder is looked up
+  by name + folder MIME type and created if missing (cached per run). An existing file
+  with the same name is updated (`files().update`), never duplicated. Skipped
+  documents are not uploaded; failure reports are. Upload errors never touch local
+  output; they set `DocumentResult.upload_error` and make the exit code 1. Drive
+  query strings escape `\` and `'` (`client._quote`). The relative report link in the
+  converted Markdown points at the local layout and does not resolve in Drive.
 * Folder IDs and URLs (`/folders/<id>`, `/u/N/folders/<id>`, `open?id=<id>`) accepted.
   Shortcuts to PDFs and folders are followed; cycles are prevented; Google-native
   files (Docs, Sheets) are ignored.
@@ -109,7 +122,8 @@ Precedence: CLI > `PDFMD_*` env > `.env` > TOML (`--config`, `PDFMD_CONFIG_FILE`
 | output_dir | `./output` |
 | converted_subdir / reports_subdir / manifests_subdir / logs_subdir | `converted` / `reports` / `manifests` / `logs` |
 | temp_dir | system temp |
-| recursive / overwrite / ocr / retain_downloads | `false` |
+| recursive / overwrite / ocr / retain_downloads / drive_upload | `false` |
+| drive_output_folder | `output` |
 | ocr_language / ocr_dpi | `eng` / `300` |
 | log_level | `INFO` |
 | write_log_file / write_manifest | `false` / `true` |
@@ -168,7 +182,9 @@ when possible; completed outputs are never removed by later failures. CLI exit c
 
 ## 11. Security decisions
 
-* Read-only scope; allow-list proxy; no upload code; tests enforce it.
+* Full read/write `drive` scope (owner decision, 2026-12-19); no allow-list proxy.
+  The app can modify or delete any Drive file the account can reach, so code that
+  writes to Drive needs careful review.
 * Tokens stored in user config dir with 0600 (dir 0700), atomic write; never in repo.
 * Log redaction filter for tokens/secrets; `config show` never prints secrets.
 * No document content sent anywhere; OCR is local; `pdfmd test` blocks sockets.
@@ -180,8 +196,9 @@ when possible; completed outputs are never removed by later failures. CLI exit c
 ## 12. Testing strategy
 
 * `pytest` suite: unit, integration (conversion regression, pipeline/filesystem,
-  Drive mocks + isolation, OAuth), CLI, docs/security. Coverage target ≥ 85%
-  (CI `--cov-fail-under=85`); measured 95% at v1.0.0 (2026-12-16, 254 tests).
+  Drive mocks + scope checks, OAuth), CLI, docs/security. Coverage target ≥ 85%
+  (CI `--cov-fail-under=85`); measured 94.23% on 2026-12-19 (256 passed, 1
+  OCR test skipped because Tesseract was unavailable).
 * Fixtures are synthetic, generated by `tests/fixtures/generate_fixtures.py`
   (reportlab + PyMuPDF). `sample.pdf` is copied into `src/pdfmd/resources/`.
 * OCR tests are marked `ocr` and auto-skip if Tesseract is missing.
@@ -190,9 +207,10 @@ when possible; completed outputs are never removed by later failures. CLI exit c
 
 ## 13. Known limitations
 
-* **Live Google Drive was not exercised during development** (no credentials in the
-  build environment). The Drive layer is covered by mocked tests only; run
-  `pdfmd auth login` and `pdfmd health --network` to verify against a real account.
+* Automated tests use fully mocked Drive APIs, so live account, sharing, consent and
+  Drive-policy behaviour is not exercised in CI. A live read/download/conversion/
+  upload run was verified on 2026-12-19; still run `pdfmd health --network` to verify
+  the active account and folder permissions before production use.
 * Images and vector diagrams are detected and reported, not extracted or described.
 * Math is kept as flattened text, not LaTeX.
 * OCR text has no layout (headings/tables) and quality depends on scan quality.
@@ -220,6 +238,21 @@ documents (`--overwrite`).
   generic `Symbol` font removed from math-font heuristics (used for bullets).
 * 2026-12-19: Grouped each PDF's Markdown and quality report in its own output
   folder while preserving configurable `converted/` and `reports/` subfolders.
+* 2026-12-19: Switched Drive access from read-only to read/write: scope changed from
+  `drive.readonly` to `drive`; removed the `ReadOnlyDriveService` allow-list proxy,
+  `ReadOnlyViolationError` and the source-scan tests that forbade write/upload calls.
+  Existing tokens must be re-created with `pdfmd auth logout` + `pdfmd auth login`.
+  At this point the newly granted write capability was not yet exposed by a product workflow.
+* 2026-12-19: Added optional upload of converted Markdown and reports to an `output`
+  subfolder next to each PDF in Drive (`--upload`, `drive_upload`,
+  `drive_output_folder`); new `tests/integration/test_upload.py`.
+* 2026-12-19: Audited the README, configuration example and generated documentation
+  against the read/write Drive implementation. Clarified save-before-upload ordering,
+  idempotent flat uploads, local-only manifests/logs/downloads, and partial OCR limitations.
+* 2026-12-19: Added a dedicated OAuth client guide covering Desktop client creation,
+  consent, localhost callbacks, client/token file roles, refresh behaviour, Drive use,
+  headless login, security, revocation and common authentication diagnostics. The docs
+  now distinguish the installed OAuth flow from unsupported service-account/API-key clients.
 
 ## 16. Future improvements
 

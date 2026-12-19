@@ -4,15 +4,17 @@ These rules are **non-negotiable**. Read `KNOWLEDGE.md` before changing anything
 
 ## Invariants you must preserve
 
-1. **Google Drive is read-only input.** Never add code that uploads, creates,
-   updates, copies, renames, moves, trashes or deletes Drive files or folders, or
-   changes permissions. Never use `MediaFileUpload`/`MediaIoBaseUpload`.
-2. **Only the `drive.readonly` scope.** `config.DRIVE_SCOPES` must stay
-   `("https://www.googleapis.com/auth/drive.readonly",)` and must not become configurable.
-3. **Keep the `ReadOnlyDriveService` allow-list** (`files().list/get/get_media`).
-   Do not bypass it by using the raw `googleapiclient` service.
-4. **All output is local.** Converted Markdown, reports, manifests and logs are
-   written only under the local output directory. No cloud storage, no external
+1. **Google Drive access is read/write.** The app uses the raw `googleapiclient`
+   Drive v3 service with no allow-list. Code that writes, moves, shares or deletes
+   Drive items must be deliberate, reviewed and covered by mocked tests; never
+   delete or trash Drive items without an explicit user request.
+2. **Only the `drive` scope.** `config.DRIVE_SCOPES` must stay
+   `("https://www.googleapis.com/auth/drive",)` and must not become configurable.
+3. **Tokens with other scopes are rejected** (`drive/auth.py::_check_scopes`).
+4. **All output is written locally first.** Converted Markdown, reports, manifests and
+   logs are written under the local output directory. The only remote copy is the
+   opt-in `--upload` of the verified Markdown pair to the `output` subfolder next to
+   the source PDF in Drive (`drive/uploader.py`). No other cloud storage, no external
    document-processing or AI APIs, no telemetry. OCR stays local.
 5. **Two files per processed PDF**, written as a pair through `output.writer`
    (atomic, overwrite-protected). Never write output files directly.
@@ -35,7 +37,7 @@ python scripts/check_secrets.py
 ```
 
 * Do not claim tests pass unless you ran them and saw them pass.
-* Never skip, delete or weaken the Drive isolation tests in
+* Never skip, delete or weaken the Drive scope tests in
   `tests/integration/test_drive.py` or the security tests.
 * New detectors: add to `quality/detectors.py::PAGE_DETECTORS`, give the category a
   recommendation in `quality/recommendations.py`, and add a test.

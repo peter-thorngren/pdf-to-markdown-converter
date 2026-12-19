@@ -7,12 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from pdfmd.drive.client import (
-    ALLOWED_FILE_METHODS,
-    DriveClient,
-    ReadOnlyDriveService,
-    parse_folder_id,
-)
+from pdfmd.drive.client import DriveClient, parse_folder_id
 from pdfmd.drive.downloader import DriveFetcher
 from pdfmd.models import OutcomeKind, SourceDocument
 from pdfmd.output.directories import OutputLayout
@@ -25,7 +20,6 @@ from pdfmd.utils.errors import (
     FolderNotFoundError,
     InsufficientPermissionsError,
     NotAFolderError,
-    ReadOnlyViolationError,
 )
 from tests.fakes import FOLDER, PDF, SHORTCUT, FakeDownloader, FakeDrive, FakeHttpError, FakeItem
 
@@ -75,7 +69,7 @@ def drive() -> FakeDrive:
 
 
 def client(d: FakeDrive) -> DriveClient:
-    return DriveClient(ReadOnlyDriveService(d), max_retries=4, sleep=lambda s: None)
+    return DriveClient(d, max_retries=4, sleep=lambda s: None)
 
 
 # ---- folder IDs ------------------------------------------------------------------
@@ -284,8 +278,8 @@ def test_drive_batch_end_to_end(drive: FakeDrive, tmp_path: Path) -> None:
         if r.converted_path is not None
     )
     assert not tmpdir.exists()
-    # Only read operations were ever issued.
-    assert {call for call, _ in drive.calls} <= ALLOWED_FILE_METHODS
+    # A conversion run only reads from Drive.
+    assert {call for call, _ in drive.calls} <= {"list", "get", "get_media"}
 
 
 def test_download_failure_in_batch_is_download_stage(drive: FakeDrive, tmp_path: Path) -> None:
@@ -301,76 +295,24 @@ def test_download_failure_in_batch_is_download_stage(drive: FakeDrive, tmp_path:
     assert summary.results[1].outcome == OutcomeKind.COMPLETE
 
 
-# ---- read-only isolation ---------------------------------------------------------------------
+# ---- Drive access scope ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "method", ["create", "update", "delete", "copy", "emptyTrash", "watch", "generateIds"]
-)
-def test_proxy_blocks_write_methods(drive: FakeDrive, method: str) -> None:
-    with pytest.raises(ReadOnlyViolationError):
-        getattr(ReadOnlyDriveService(drive).files(), method)
+def test_build_service_returns_unrestricted_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    import googleapiclient.discovery
 
+    sentinel = object()
+    monkeypatch.setattr(googleapiclient.discovery, "build", lambda *a, **k: sentinel)
+    from pdfmd.drive.client import build_service
 
-@pytest.mark.parametrize(
-    "resource", ["permissions", "comments", "revisions", "drives", "changes", "replies"]
-)
-def test_proxy_blocks_other_resources(drive: FakeDrive, resource: str) -> None:
-    with pytest.raises(ReadOnlyViolationError):
-        getattr(ReadOnlyDriveService(drive), resource)
-
-
-def test_proxy_allows_only_read_methods() -> None:
-    assert frozenset({"list", "get", "get_media"}) == ALLOWED_FILE_METHODS
-
-
-FORBIDDEN_NAMES = {
-    "MediaFileUpload",
-    "MediaIoBaseUpload",
-    "MediaInMemoryUpload",
-    "upload",
-    "emptyTrash",
-}
-FORBIDDEN_CALLS = {
-    "create",
-    "update",
-    "delete",
-    "insert",
-    "copy",
-    "patch",
-    "trash",
-    "untrash",
-    "move",
-}
+    assert build_service(object()) is sentinel
 
 
 def _drive_sources() -> list[Path]:
     return sorted(SRC.rglob("*.py"))
 
 
-def test_no_upload_or_write_api_usage_in_source() -> None:
-    """Static check: no Drive write/upload primitives anywhere in the application."""
-    offenders: list[str] = []
-    for path in _drive_sources():
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
-                offenders.append(f"{path.name}:{node.lineno} {node.id}")
-            if isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_NAMES:
-                offenders.append(f"{path.name}:{node.lineno} {node.attr}")
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr in FORBIDDEN_CALLS
-                and isinstance(node.func.value, ast.Call)
-                and isinstance(node.func.value.func, ast.Attribute)
-                and node.func.value.func.attr in {"files", "permissions", "drives"}
-            ):
-                offenders.append(f"{path.name}:{node.lineno} .{node.func.attr}()")
-    assert offenders == []
-
-
-def test_only_readonly_scope_in_source() -> None:
+def test_only_read_write_scope_in_source() -> None:
     scopes: set[str] = set()
     for path in _drive_sources():
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -380,7 +322,7 @@ def test_only_readonly_scope_in_source() -> None:
                 and "googleapis.com/auth/" in node.value
             ):
                 scopes.add(node.value)
-    assert scopes == {"https://www.googleapis.com/auth/drive.readonly"}
+    assert scopes == {"https://www.googleapis.com/auth/drive"}
 
 
 def test_output_modules_never_import_drive() -> None:

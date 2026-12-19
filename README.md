@@ -3,10 +3,10 @@
 Convert PDFs from a Google Drive folder, or from your own computer, into clean
 Markdown, with a **conversion quality report** for every document.
 
-> **Google Drive is a read-only input source. All converted Markdown files and
-> quality reports are written to your local filesystem only.** pdfmd requests only
-> the `drive.readonly` OAuth scope and contains no code that uploads, modifies or
-> deletes anything in Google Drive.
+> **pdfmd has read/write access to Google Drive.** It requests the full `drive`
+> OAuth scope. All converted Markdown files and quality reports are written to your
+> local filesystem; with `--upload` they are also uploaded to an `output` subfolder
+> next to each PDF in Drive.
 
 ## Features
 
@@ -19,6 +19,8 @@ Markdown, with a **conversion quality report** for every document.
   re-attachment, optional **local** Tesseract OCR for scanned pages.
 - Safe local output: atomic paired writes, overwrite protection, deterministic
   duplicate-name handling, path-traversal protection, temp-file cleanup.
+- Optional idempotent Drive upload: the verified Markdown/report pair is created
+  or updated in an `output` folder next to each source PDF.
 - Diagnostics: `pdfmd health`, `pdfmd capabilities`, `pdfmd test` (offline self-test).
 
 ## Install
@@ -45,6 +47,7 @@ pdfmd auth login
 pdfmd convert --folder FOLDER_ID_OR_URL
 pdfmd convert --folder FOLDER_ID --output "/Users/me/Documents/ConvertedPDFs" --recursive
 pdfmd convert --folder FOLDER_ID --dry-run          # preview, writes nothing
+pdfmd convert --folder FOLDER_ID --upload           # also upload Markdown to <PDF folder>/output in Drive
 
 # Diagnostics
 pdfmd health [--network]
@@ -55,8 +58,8 @@ pdfmd version
 ```
 
 Common options: `--output`, `--recursive`, `--overwrite`, `--ocr`, `--dry-run`,
-`--verbose`, `--json`, `--keep-pdfs` (Drive only).
-Exit codes: 0 ok, 1 documents failed/partial, 2 usage/config, 3 auth, 4 Drive access,
+`--verbose`, `--json`, `--keep-pdfs` and `--upload` (Drive only).
+Exit codes: 0 ok, 1 documents failed/partial or upload failed, 2 usage/config, 3 auth, 4 Drive access,
 5 local output, 130 interrupted.
 
 ## Output
@@ -73,11 +76,13 @@ Each PDF gets a folder named after its sanitized filename. Duplicate names get a
 suffix from the Drive file ID (`Annual_Report_a1b2c3/`).
 Existing files are never overwritten without `--overwrite`. See
 [`examples/sample-output/`](examples/sample-output/) for a real converted file and report.
+With Drive conversion, `--upload` copies only the verified Markdown/report pair;
+manifests, logs and retained PDFs remain local.
 
 ## Documentation
 
 Open [`docs/index.html`](docs/index.html) in a browser (works offline). Pages:
-installation, getting started, configuration and Google OAuth setup, CLI reference,
+installation, getting started, configuration, in-depth OAuth client/authentication setup, CLI reference,
 architecture, conversion, quality reports, local output, testing, troubleshooting.
 
 Project knowledge: [`KNOWLEDGE.md`](KNOWLEDGE.md). Rules for AI agents: [`AGENTS.md`](AGENTS.md).
@@ -88,7 +93,7 @@ Project knowledge: [`KNOWLEDGE.md`](KNOWLEDGE.md). Rules for AI agents: [`AGENTS
 pip install -e ".[dev]"
 ruff check src tests && ruff format --check src tests
 mypy
-pytest --cov=pdfmd
+pytest --cov=pdfmd --cov-fail-under=85
 python scripts/build_docs.py --check && python scripts/check_docs.py
 python scripts/check_secrets.py
 ```

@@ -221,7 +221,7 @@ def _network_check(settings: Settings) -> Check:
             name="Google Drive connectivity",
             status=Status.OK,
             scope="network",
-            detail="Drive API reachable with read-only credentials",
+            detail="Drive API reachable with read/write credentials",
         )
     except Exception as exc:
         return Check(

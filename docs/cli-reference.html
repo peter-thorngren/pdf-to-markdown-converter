@@ -23,6 +23,7 @@
 <li><a href="installation.html">Installation</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="configuration.html">Configuration</a></li>
+<li><a href="oauth-clients.html">OAuth clients</a></li>
 <li><a href="cli-reference.html" aria-current="page">CLI reference</a></li>
 <li><a href="architecture.html">Architecture</a></li>
 <li><a href="conversion.html">Conversion</a></li>
@@ -51,7 +52,7 @@
 <p>Show pdfmd, Python, PyMuPDF and PyMuPDF4LLM versions. Options: <code>--json</code>.</p>
 
 <h3><code>pdfmd convert --folder FOLDER</code></h3>
-<p>Download PDFs from a Google Drive folder (read-only) and convert them locally. <code>FOLDER</code> may be a folder ID
+<p>Download PDFs from a Google Drive folder and convert them locally; with <code>--upload</code> the Markdown is also uploaded back to Drive. <code>FOLDER</code> may be a folder ID
 or a URL such as <code>https://drive.google.com/drive/folders/&lt;ID&gt;</code>, <code>.../drive/u/0/folders/&lt;ID&gt;</code> or
 <code>https://drive.google.com/open?id=&lt;ID&gt;</code>. Shortcuts to PDFs and folders are followed; Google Docs/Sheets are ignored.</p>
 <pre><code>pdfmd convert --folder FOLDER_ID
@@ -75,6 +76,7 @@ pdfmd convert-file --input ./pdfs --recursive --output ./md</code></pre>
 <tr><td><code>--recursive / --no-recursive, -r</code></td><td>✓</td><td>✓</td><td>Include subfolders.</td></tr>
 <tr><td><code>--overwrite / --no-overwrite</code></td><td>✓</td><td>✓</td><td>Replace existing output pairs (both files).</td></tr>
 <tr><td><code>--ocr / --no-ocr</code></td><td>✓</td><td>✓</td><td>Local Tesseract OCR for image-only pages.</td></tr>
+<tr><td><code>--upload / --no-upload</code></td><td>✓</td><td></td><td>Also upload the converted Markdown and report to an <code>output</code> subfolder next to each PDF in Drive (see <a href="local-output.html#drive-upload">Uploading to Google Drive</a>).</td></tr>
 <tr><td><code>--keep-pdfs / --no-keep-pdfs</code></td><td>✓</td><td></td><td>Keep downloaded PDFs in <code>&lt;output&gt;/downloads/</code>.</td></tr>
 <tr><td><code>--dry-run</code></td><td>✓</td><td>✓</td><td>List files and planned output paths; download and write nothing.</td></tr>
 <tr><td><code>--verbose, -v</code></td><td>✓</td><td>✓</td><td>DEBUG logging (to stderr).</td></tr>
@@ -82,7 +84,8 @@ pdfmd convert-file --input ./pdfs --recursive --output ./md</code></pre>
 </tbody>
 </table>
 <p>During a batch the CLI shows files discovered, the current file, completed/failed counts, warnings, elapsed time
-and the local output directory, followed by a summary table.</p>
+and the local output directory, followed by a summary table. With <code>--upload</code>, a successful upload does not
+include batch manifests, logs or retained PDF downloads; those files remain local.</p>
 
 <h3><code>pdfmd health</code></h3>
 <p>Check application version, Python, OS, required and optional dependencies, the conversion engine (a live mini
@@ -102,15 +105,15 @@ reported as unavailable. Options: <code>--json</code>.</p>
 <p>Show effective, non-sensitive configuration. Options: <code>--json</code>.</p>
 
 <h3><code>pdfmd auth login | status | logout</code></h3>
-<p><code>login</code> runs the browser OAuth flow (read-only scope; options <code>--no-browser</code>, <code>--port</code>).
-<code>status</code> reports whether a valid read-only token exists (<code>--json</code>). <code>logout</code> deletes the local token.</p>
+<p><code>login</code> runs the browser OAuth flow (read/write <code>drive</code> scope; options <code>--no-browser</code>, <code>--port</code>).
+<code>status</code> reports whether a valid token with the expected scope exists (<code>--json</code>). <code>logout</code> deletes the local token.</p>
 
 <h2 id="exit-codes">Exit codes</h2>
 <table>
 <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td>0</td><td>Success: every document converted (possibly with warnings) or skipped.</td></tr>
-<tr><td>1</td><td>One or more documents failed or were only partially converted; or <code>test</code>/<code>health</code> found a failure.</td></tr>
+<tr><td>1</td><td>One or more documents failed or were only partially converted, a Drive upload failed, or <code>test</code>/<code>health</code> found a failure.</td></tr>
 <tr><td>2</td><td>Usage or configuration error (bad option, missing input, invalid config).</td></tr>
 <tr><td>3</td><td>Google Drive authentication error (not logged in, expired, revoked).</td></tr>
 <tr><td>4</td><td>Google Drive access error (folder not found, not a folder, permissions, network/rate limit).</td></tr>
@@ -119,8 +122,8 @@ reported as unavailable. Options: <code>--json</code>.</p>
 </tbody>
 </table>
 <footer class="page-footer">
-  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
-  <span><a href="configuration.html">← Configuration</a> · <a href="architecture.html">Architecture →</a></span>
+  <span>pdfmd 1.0.0 · Local-first output; Drive upload is opt-in.</span>
+  <span><a href="oauth-clients.html">← OAuth clients</a> · <a href="architecture.html">Architecture →</a></span>
 </footer>
 </main>
 </div>

@@ -52,7 +52,7 @@ def test_local_output_page_covers_topics(topic: str) -> None:
     assert topic in (ROOT / "docs" / "local-output.html").read_text(encoding="utf-8")
 
 
-def test_docs_mention_readonly_and_cli_commands() -> None:
+def test_docs_mention_scope_and_cli_commands() -> None:
     text = (ROOT / "docs" / "cli-reference.html").read_text(encoding="utf-8")
     for cmd in [
         "pdfmd convert",
@@ -69,7 +69,22 @@ def test_docs_mention_readonly_and_cli_commands() -> None:
         "--recursive",
     ]:
         assert cmd in text, cmd
-    assert "drive.readonly" in (ROOT / "docs" / "configuration.html").read_text(encoding="utf-8")
+    assert "auth/drive" in (ROOT / "docs" / "configuration.html").read_text(encoding="utf-8")
+
+
+def test_oauth_client_guide_is_linked_and_covers_auth_flow() -> None:
+    text = (ROOT / "docs" / "oauth-clients.html").read_text(encoding="utf-8")
+    for topic in [
+        "Desktop app",
+        "credentials.json",
+        "token.json",
+        "refresh token",
+        "localhost",
+        "service account",
+        "invalid_grant",
+    ]:
+        assert topic in text, topic
+    assert (ROOT / "docs" / "index.html").read_text(encoding="utf-8").find("oauth-clients.html") > 0
 
 
 def test_check_docs_detects_problems(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -132,7 +147,7 @@ def test_gitignore_does_not_hide_source_packages() -> None:
 def test_knowledge_and_agents_files_state_core_rule() -> None:
     for name in ("KNOWLEDGE.md", "AGENTS.md"):
         text = (ROOT / name).read_text(encoding="utf-8").lower()
-        assert "read-only" in text and "local" in text, name
+        assert "read/write" in text and "local" in text, name
 
 
 def test_knowledge_has_required_sections() -> None:
@@ -141,7 +156,7 @@ def test_knowledge_has_required_sections() -> None:
         "Project overview",
         "Application architecture",
         "Technology decisions",
-        "Google Drive read-only design",
+        "Google Drive access design",
         "Local output architecture",
         "Configuration reference",
         "Conversion pipeline",

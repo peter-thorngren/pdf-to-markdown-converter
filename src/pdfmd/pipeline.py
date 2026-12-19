@@ -1,4 +1,4 @@
-"""Batch orchestration: Download -> Convert -> Report -> Save -> Clean up.
+"""Batch orchestration: Download -> Convert -> Report -> Save -> Upload -> Clean up.
 
 Every document is processed independently; a failure in one never stops the
 batch and never removes completed output of another document.
@@ -70,6 +70,12 @@ class LocalFetcher:
         return _cm()
 
 
+class Uploader(Protocol):
+    """Copies a document's written output files to a remote location."""
+
+    def upload(self, source: SourceDocument, files: Sequence[Path]) -> list[str]: ...
+
+
 ProgressCallback = Callable[[str, SourceDocument | None, DocumentResult | None], None]
 
 
@@ -95,11 +101,13 @@ class BatchProcessor:
         fetcher: Fetcher,
         options: BatchOptions,
         progress: ProgressCallback | None = None,
+        uploader: Uploader | None = None,
     ) -> None:
         self.layout = layout
         self.fetcher = fetcher
         self.options = options
         self.progress = progress or (lambda *_: None)
+        self.uploader = uploader
 
     def run(self, sources: Sequence[SourceDocument]) -> BatchSummary:
         summary = BatchSummary(
@@ -148,6 +156,11 @@ class BatchProcessor:
                 skipped_reason=plan.reason,
             )
 
+        result = self._produce(source, plan, started)
+        self._upload(source, result)
+        return result
+
+    def _produce(self, source: SourceDocument, plan: PairPlan, started: float) -> DocumentResult:
         try:
             prepare_pair(plan)
             with self.fetcher.fetch(source) as pdf_path:
@@ -161,6 +174,18 @@ class BatchProcessor:
         except Exception as exc:  # unexpected: keep the batch going
             log.exception("Unexpected error processing %s", source.name)
             return self._failure_with_report(source, plan, FailureStage.CONVERSION, exc, started)
+
+    def _upload(self, source: SourceDocument, result: DocumentResult) -> None:
+        """Upload the files just written; a failure never affects the local output."""
+        files = [p for p in (result.converted_path, result.report_path) if p is not None]
+        if self.uploader is None or not files:
+            return
+        try:
+            result.drive_upload_ids = self.uploader.upload(source, files)
+        except Exception as exc:
+            error = str(exc) if isinstance(exc, PdfmdError) else f"{type(exc).__name__}: {exc}"
+            log.error("Upload of %s output to Google Drive failed: %s", source.name, error)
+            result.upload_error = error
 
     def _convert_and_write(
         self, source: SourceDocument, pdf_path: Path, plan: PairPlan, started: float
@@ -291,11 +316,13 @@ def summary_to_dict(summary: BatchSummary) -> dict[str, object]:
         "failed": summary.failed,
         "skipped": summary.skipped,
         "warnings": summary.total_warnings,
+        "uploaded": summary.uploaded,
+        "upload_failed": summary.upload_failed,
     }
     data["pdfmd_version"] = __version__
     return data
 
 
 def exit_code_for(summary: BatchSummary) -> int:
-    """0 = all converted (or skipped); 1 = at least one failed or partial document."""
-    return 1 if (summary.failed or summary.partial) else 0
+    """0 = all converted (or skipped); 1 = a failed or partial document, or a failed upload."""
+    return 1 if (summary.failed or summary.partial or summary.upload_failed) else 0

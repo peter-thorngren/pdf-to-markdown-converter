@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from pdfmd.config import DRIVE_READONLY_SCOPE, load_settings
+from pdfmd.config import DRIVE_SCOPE, load_settings
 from pdfmd.drive import auth
 from pdfmd.utils.errors import AuthenticationError, ConfigurationError
 
@@ -24,7 +24,7 @@ def token_info(
         "client_id": "cid.apps.googleusercontent.com",
         "client_secret": "s",
         "token_uri": "https://oauth2.googleapis.com/token",
-        "scopes": scopes if scopes is not None else [DRIVE_READONLY_SCOPE],
+        "scopes": scopes if scopes is not None else [DRIVE_SCOPE],
     }
     if refresh:
         data["refresh_token"] = refresh
@@ -46,21 +46,22 @@ def test_valid_token_loaded() -> None:
     s = load_settings()
     write_token(s.token_file, token_info(datetime.now(UTC) + timedelta(hours=1)))
     creds = auth.load_credentials(s)
-    assert creds.valid and list(creds.scopes) == [DRIVE_READONLY_SCOPE]
+    assert creds.valid and list(creds.scopes) == [DRIVE_SCOPE]
 
 
-def test_write_scope_token_rejected() -> None:
+def test_old_readonly_scope_token_rejected() -> None:
     s = load_settings()
     write_token(
         s.token_file,
         token_info(
-            datetime.now(UTC) + timedelta(hours=1), scopes=["https://www.googleapis.com/auth/drive"]
+            datetime.now(UTC) + timedelta(hours=1),
+            scopes=["https://www.googleapis.com/auth/drive.readonly"],
         ),
     )
-    with pytest.raises(AuthenticationError, match="read-only"):
+    with pytest.raises(AuthenticationError, match="unexpected scopes"):
         auth.load_credentials(s)
     status = auth.auth_status(s)
-    assert status.read_only is False and not status.authenticated
+    assert status.scopes_valid is False and not status.authenticated
 
 
 def test_corrupt_token() -> None:
@@ -117,7 +118,7 @@ def test_status_variants() -> None:
     assert "auth login" in auth.auth_status(s).message
     write_token(s.token_file, token_info(datetime.now(UTC) + timedelta(hours=1)))
     st = auth.auth_status(s)
-    assert st.authenticated and st.read_only and st.message.startswith("Authenticated")
+    assert st.authenticated and st.scopes_valid and st.message.startswith("Authenticated")
     write_token(s.token_file, token_info(datetime.now(UTC) - timedelta(hours=1)))
     st = auth.auth_status(s)
     assert st.authenticated and st.expired and "refreshed" in st.message
@@ -137,7 +138,7 @@ def test_login_invalid_client_file() -> None:
         auth.login(s)
 
 
-def test_login_requests_only_readonly_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_login_requests_read_write_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
 
@@ -148,9 +149,7 @@ def test_login_requests_only_readonly_scope(monkeypatch: pytest.MonkeyPatch) -> 
     class FakeFlow:
         def run_local_server(self, **kwargs: Any) -> Credentials:
             captured["kwargs"] = kwargs
-            return Credentials.from_authorized_user_info(
-                token_info(None), scopes=[DRIVE_READONLY_SCOPE]
-            )
+            return Credentials.from_authorized_user_info(token_info(None), scopes=[DRIVE_SCOPE])
 
     def factory(path: str, scopes: list[str]) -> FakeFlow:
         captured["scopes"] = scopes
@@ -158,7 +157,7 @@ def test_login_requests_only_readonly_scope(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(InstalledAppFlow, "from_client_secrets_file", staticmethod(factory))
     auth.login(s, open_browser=False)
-    assert captured["scopes"] == [DRIVE_READONLY_SCOPE]
+    assert captured["scopes"] == [DRIVE_SCOPE]
     assert captured["kwargs"]["open_browser"] is False
     assert s.token_file.is_file()
     if sys.platform != "win32":

@@ -43,6 +43,7 @@ from pdfmd.pipeline import (
     BatchProcessor,
     Fetcher,
     LocalFetcher,
+    Uploader,
     exit_code_for,
     summary_to_dict,
 )
@@ -59,12 +60,12 @@ EXIT_OK, EXIT_DOCS_FAILED, EXIT_USAGE, EXIT_AUTH, EXIT_DRIVE, EXIT_OUTPUT = 0, 1
 
 app = typer.Typer(
     name="pdfmd",
-    help="PDF to Markdown Converter. Google Drive is a read-only input; all output is written locally.",
+    help="PDF to Markdown Converter. Google Drive access is read/write; all output is written locally.",
     no_args_is_help=True,
     add_completion=False,
     pretty_exceptions_enable=False,
 )
-auth_app = typer.Typer(help="Google Drive authentication (read-only scope).", no_args_is_help=True)
+auth_app = typer.Typer(help="Google Drive authentication (read/write scope).", no_args_is_help=True)
 config_app = typer.Typer(help="Configuration commands.", no_args_is_help=True)
 app.add_typer(auth_app, name="auth")
 app.add_typer(config_app, name="config")
@@ -186,6 +187,7 @@ def _run_batch(
     *,
     dry_run: bool,
     json_out: bool,
+    uploader: Uploader | None = None,
 ) -> BatchSummary:
     layout = OutputLayout.build(
         settings.output_dir,
@@ -209,11 +211,16 @@ def _run_batch(
     if not json_out:
         console.print(f"[bold]Files discovered:[/] {len(sources)}")
         console.print(f"[bold]Local output directory:[/] {layout.root}")
+        if uploader is not None:
+            console.print(
+                f"[bold]Drive upload:[/] into the '{escape(settings.drive_output_folder)}' "
+                "subfolder next to each PDF"
+            )
         if dry_run:
             console.print("[yellow]Dry run: nothing will be downloaded or written.[/]")
     started = time.monotonic()
     if json_out or not sources:
-        summary = BatchProcessor(layout, fetcher, options).run(sources)
+        summary = BatchProcessor(layout, fetcher, options, uploader=uploader).run(sources)
     else:
         with Progress(
             SpinnerColumn(),
@@ -248,7 +255,9 @@ def _run_batch(
                         ),
                     )
 
-            summary = BatchProcessor(layout, fetcher, options, progress=on_progress).run(sources)
+            summary = BatchProcessor(
+                layout, fetcher, options, progress=on_progress, uploader=uploader
+            ).run(sources)
     elapsed = time.monotonic() - started
     if json_out:
         data = summary_to_dict(summary)
@@ -267,7 +276,19 @@ _ICONS = {
 }
 
 
+def _upload_note(r: DocumentResult) -> str:
+    if r.upload_error:
+        return f" · [red]Drive upload failed: {escape(r.upload_error)}[/]"
+    if r.drive_upload_ids:
+        return " · uploaded to Drive"
+    return ""
+
+
 def _result_line(r: DocumentResult) -> str:
+    return _result_text(r) + _upload_note(r)
+
+
+def _result_text(r: DocumentResult) -> str:
     name = escape(r.source.relative_path or r.source.name)
     if r.outcome == OutcomeKind.SKIPPED:
         return f"{_ICONS[r.outcome]} {name}: skipped ({escape(r.skipped_reason or '')})"
@@ -315,6 +336,11 @@ def _print_summary(summary: BatchSummary, elapsed: float) -> None:
         f"[yellow]partial {summary.partial}[/] · [red]failed {summary.failed}[/] · "
         f"skipped {summary.skipped} · warnings {summary.total_warnings} · elapsed {elapsed:.1f}s"
     )
+    if summary.uploaded or summary.upload_failed:
+        console.print(
+            f"[bold]Drive upload:[/] {summary.uploaded} document(s) uploaded"
+            + (f" · [red]{summary.upload_failed} failed[/]" if summary.upload_failed else "")
+        )
     console.print(f"[bold]Output:[/] {summary.output_dir}")
     if summary.manifest_path:
         console.print(f"[dim]Manifest: {summary.manifest_path}[/]")
@@ -377,9 +403,7 @@ def convert_file(
 
 @app.command()
 def convert(
-    folder: Annotated[
-        str, typer.Option("--folder", "-f", help="Google Drive folder ID or URL (read-only).")
-    ],
+    folder: Annotated[str, typer.Option("--folder", "-f", help="Google Drive folder ID or URL.")],
     output: OutputOpt = None,
     recursive: RecursiveOpt = None,
     overwrite: OverwriteOpt = None,
@@ -390,14 +414,22 @@ def convert(
             "--keep-pdfs/--no-keep-pdfs", help="Retain downloaded PDFs in <output>/downloads."
         ),
     ] = None,
+    upload: Annotated[
+        bool | None,
+        typer.Option(
+            "--upload/--no-upload",
+            help="Also upload the Markdown files to an output subfolder next to each PDF in Drive.",
+        ),
+    ] = None,
     dry_run: DryRunOpt = False,
     verbose: VerboseOpt = False,
     json_out: JsonOpt = False,
 ) -> None:
-    """Download PDFs from a Google Drive folder (read-only) and convert them locally."""
+    """Download PDFs from a Google Drive folder, convert them locally, optionally upload."""
     from pdfmd.drive.auth import load_credentials
     from pdfmd.drive.client import DriveClient, build_service, parse_folder_id
     from pdfmd.drive.downloader import DriveFetcher
+    from pdfmd.drive.uploader import DriveUploader
 
     try:
         settings = _settings(
@@ -407,6 +439,7 @@ def convert(
             ocr=ocr,
             recursive=recursive,
             retain_downloads=keep_pdfs,
+            drive_upload=upload,
         )
         folder_id = parse_folder_id(folder)
         client = DriveClient(
@@ -415,7 +448,7 @@ def convert(
         if not json_out:
             console.print(
                 f"Discovering PDFs in Google Drive folder [cyan]{folder_id}[/] "
-                f"({'recursive' if settings.recursive else 'top level only'}, read-only)…"
+                f"({'recursive' if settings.recursive else 'top level only'})…"
             )
         sources = client.list_pdfs(folder_id, recursive=settings.recursive)
         if not sources:
@@ -429,8 +462,15 @@ def convert(
             if settings.retain_downloads
             else None
         )
+        uploader = (
+            DriveUploader(client, folder_name=settings.drive_output_folder)
+            if settings.drive_upload
+            else None
+        )
         with DriveFetcher(client, temp_root=settings.temp_dir, retain_dir=retain) as fetcher:
-            summary = _run_batch(settings, sources, fetcher, dry_run=dry_run, json_out=json_out)
+            summary = _run_batch(
+                settings, sources, fetcher, dry_run=dry_run, json_out=json_out, uploader=uploader
+            )
     except PdfmdError as exc:
         _fail(str(exc), _exit_code_for_error(exc), json_out)
     except KeyboardInterrupt:
@@ -569,7 +609,7 @@ def auth_login(
     ] = False,
     port: Annotated[int, typer.Option("--port", help="Local callback port (0 = random).")] = 0,
 ) -> None:
-    """Start Google Drive authentication (requests the read-only scope only)."""
+    """Start Google Drive authentication (requests the read/write drive scope)."""
     from pdfmd.drive.auth import login
 
     try:
@@ -577,7 +617,7 @@ def auth_login(
         login(settings, open_browser=not no_browser, port=port)
     except PdfmdError as exc:
         _fail(str(exc), _exit_code_for_error(exc))
-    console.print("[green]Authenticated with read-only Google Drive access.[/]")
+    console.print("[green]Authenticated with read/write Google Drive access.[/]")
 
 
 @auth_app.command("status")

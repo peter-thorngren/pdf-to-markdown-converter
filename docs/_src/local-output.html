@@ -1,4 +1,5 @@
-<p class="lead">All output is written to your local filesystem. Nothing is uploaded anywhere.</p>
+<p class="lead">All output is written to your local filesystem. For Drive sources it can also be uploaded to an
+<code>output</code> folder next to each PDF in Google Drive (<a href="#drive-upload"><code>--upload</code></a>).</p>
 
 <h2>Default location</h2>
 <p>By default output goes to <code>./output/</code> relative to the directory where you run <code>pdfmd</code>. It is created
@@ -84,3 +85,22 @@ On shared machines, keep the output directory private: converted documents may c
 <tr><td>Unexpected <code>_a1b2c3</code> suffix</td><td>Another PDF with the same name exists in the batch or already owns the plain name.</td></tr>
 </tbody>
 </table>
+
+<h2 id="drive-upload">Uploading to Google Drive</h2>
+<p>With <code>--upload</code> (or <code>drive_upload = true</code>), <code>pdfmd convert</code> also copies each document's
+converted Markdown and quality report to Google Drive. They are placed in an <code>output</code> subfolder
+(setting <code>drive_output_folder</code>) inside the Drive folder that contains the PDF; with <code>--recursive</code>
+every subfolder gets its own <code>output</code> folder. The subfolder is created on first use. A file with the same
+name that is already there is updated in place, so re-running with <code>--overwrite</code> never creates duplicates.
+The upload is flat: it does not create additional <code>converted</code> or <code>reports</code> folders.</p>
+<pre class="tree"><code>Inbox/                          (Drive folder passed to --folder)
+├── Annual Report.pdf
+└── output/
+    ├── Annual_Report.md
+    └── Annual_Report_conversion_report.md</code></pre>
+<p>The local files are always written first and are kept even if the upload fails. A failed upload is shown in the
+summary and the manifest (<code>upload_error</code>) and makes the exit code 1. Skipped documents (existing output
+without <code>--overwrite</code>) are not uploaded. Converting local files with <code>convert-file</code> never uploads.
+Manifests, logs and retained downloads are not uploaded. Because the Drive upload is flat, the converted file's
+relative report link reflects the local <code>converted/</code> and <code>reports/</code> layout and does not resolve
+inside the Drive <code>output</code> folder.</p>

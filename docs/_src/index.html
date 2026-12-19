@@ -1,11 +1,10 @@
 <p class="lead">pdfmd converts PDF documents into clean, structured Markdown and writes a
 <strong>conversion quality report</strong> alongside each converted file in its own PDF folder. Source PDFs can come
-from a Google Drive folder (read-only) or from your own computer.</p>
+from a Google Drive folder or from your own computer.</p>
 
-<div class="callout ok"><strong>Local-only output.</strong> Google Drive is used exclusively as a
-<em>read-only input source</em>. Every converted Markdown file and every quality report is written to
-your local filesystem. pdfmd contains no code that uploads, creates, modifies, renames, moves, shares
-or deletes anything in Google Drive.</div>
+<div class="callout ok"><strong>Local output.</strong> pdfmd is authorised with read/write access to
+Google Drive. Every converted Markdown file and every quality report is written to your local filesystem and,
+with <code>--upload</code>, also to an <code>output</code> folder next to each PDF in Drive.</div>
 
 <h2>Quick start</h2>
 <pre><code>python -m venv .venv
@@ -31,7 +30,7 @@ pdfmd convert --folder "https://drive.google.com/drive/folders/&lt;FOLDER_ID&gt;
   <div class="card"><h3>Quality report per PDF</h3><p>Every detected problem with page, excerpt, severity, recovery status and a concrete recommended fix.</p></div>
   <div class="card"><h3>Automatic recovery</h3><p>Column-aware re-extraction, pdfplumber fallback for missing text, link re-attachment, optional local OCR.</p></div>
   <div class="card"><h3>Safe local output</h3><p>Atomic paired writes, overwrite protection, deterministic duplicate handling, path-traversal guard.</p></div>
-  <div class="card"><h3>Read-only Drive</h3><p>Only the <code>drive.readonly</code> OAuth scope; an allow-list proxy blocks every write call.</p></div>
+  <div class="card"><h3>Read/write Drive</h3><p>Uses the full <code>drive</code> OAuth scope for reading and writing Drive files.</p></div>
   <div class="card"><h3>Diagnostics</h3><p><code>pdfmd health</code>, <code>pdfmd capabilities</code> and <code>pdfmd test</code> tell you exactly what works.</p></div>
 </div>
 
@@ -40,6 +39,7 @@ pdfmd convert --folder "https://drive.google.com/drive/folders/&lt;FOLDER_ID&gt;
   <li><a href="installation.html">Installation</a>: Python, optional Tesseract OCR, editable install.</li>
   <li><a href="getting-started.html">Getting started</a>: your first local and Drive conversions.</li>
   <li><a href="configuration.html">Configuration</a>: settings, config file, environment variables, Google OAuth setup.</li>
+  <li><a href="oauth-clients.html">OAuth clients</a>: Desktop client setup, consent, callback flow, token storage, refresh, security and recovery.</li>
   <li><a href="cli-reference.html">CLI reference</a>: every command, option and exit code.</li>
   <li><a href="architecture.html">Architecture</a>: components and the processing workflow.</li>
   <li><a href="conversion.html">Conversion</a>: how PDFs become Markdown and what is detected.</li>

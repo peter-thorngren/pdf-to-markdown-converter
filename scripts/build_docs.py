@@ -24,6 +24,7 @@ PAGES: list[tuple[str, str, str]] = [
     ("installation.html", "Installation", "Installation"),
     ("getting-started.html", "Getting started", "Getting Started"),
     ("configuration.html", "Configuration", "Configuration & Authentication"),
+    ("oauth-clients.html", "OAuth clients", "OAuth Clients & Authentication"),
     ("cli-reference.html", "CLI reference", "CLI Reference"),
     ("architecture.html", "Architecture", "Architecture"),
     ("conversion.html", "Conversion", "PDF Conversion"),
@@ -61,7 +62,7 @@ TEMPLATE = """<!DOCTYPE html>
 <h1>{title}</h1>
 {body}
 <footer class="page-footer">
-  <span>pdfmd {version} · Google Drive is read-only input; all output stays local.</span>
+  <span>pdfmd {version} · Local-first output; Drive upload is opt-in.</span>
   <span>{pager}</span>
 </footer>
 </main>

@@ -1,9 +1,7 @@
-"""Read-only Google Drive client.
+"""Google Drive client.
 
-The underlying API service is wrapped in :class:`ReadOnlyDriveService`, which
-exposes only ``files().list``, ``files().get`` and ``files().get_media``. Any
-other attribute raises :class:`ReadOnlyViolationError`, so even a programming
-mistake cannot create, update, delete, rename, move or share a Drive item.
+The application is authorised with the full read/write ``drive`` scope and uses
+the ``googleapiclient`` Drive v3 service directly.
 """
 
 from __future__ import annotations
@@ -21,7 +19,6 @@ from pdfmd.utils.errors import (
     FolderNotFoundError,
     InsufficientPermissionsError,
     NotAFolderError,
-    ReadOnlyViolationError,
 )
 from pdfmd.utils.logging import get_logger
 from pdfmd.utils.retry import error_reason_of, http_status_of, is_transient, retry_call
@@ -32,7 +29,6 @@ T = TypeVar("T")
 FOLDER_MIME = "application/vnd.google-apps.folder"
 PDF_MIME = "application/pdf"
 SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
-ALLOWED_FILE_METHODS = frozenset({"list", "get", "get_media"})
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,}$")
 _FILE_FIELDS = "id, name, mimeType, size, modifiedTime, shortcutDetails, trashed"
 
@@ -53,36 +49,11 @@ def parse_folder_id(value: str) -> str:
     raise DriveError(f"Not a valid Google Drive folder ID or URL: {value!r}")
 
 
-class _ReadOnlyFiles:
-    def __init__(self, files_resource: Any) -> None:
-        self._files = files_resource
-
-    def __getattr__(self, name: str) -> Any:
-        if name not in ALLOWED_FILE_METHODS:
-            raise ReadOnlyViolationError(
-                f"Drive operation files().{name} is not permitted (read-only)"
-            )
-        return getattr(self._files, name)
-
-
-class ReadOnlyDriveService:
-    """Allow-list proxy around a ``googleapiclient`` Drive v3 service."""
-
-    def __init__(self, service: Any) -> None:
-        self._service = service
-
-    def files(self) -> _ReadOnlyFiles:
-        return _ReadOnlyFiles(self._service.files())
-
-    def __getattr__(self, name: str) -> Any:
-        raise ReadOnlyViolationError(f"Drive resource '{name}' is not permitted (read-only)")
-
-
-def build_service(credentials: Any) -> ReadOnlyDriveService:
+def build_service(credentials: Any) -> Any:
+    """Build a read/write ``googleapiclient`` Drive v3 service."""
     from googleapiclient.discovery import build
 
-    service = build("drive", "v3", credentials=credentials, cache_discovery=False)
-    return ReadOnlyDriveService(service)
+    return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
 def translate_http_error(exc: BaseException, context: str) -> DriveError:
@@ -110,11 +81,11 @@ def translate_http_error(exc: BaseException, context: str) -> DriveError:
 
 
 class DriveClient:
-    """High-level read-only operations: folder lookup, PDF discovery, downloads."""
+    """High-level Drive operations: folder lookup, PDF discovery, downloads."""
 
     def __init__(
         self,
-        service: ReadOnlyDriveService,
+        service: Any,
         *,
         max_retries: int = 5,
         sleep: Callable[[float], None] | None = None,
@@ -216,6 +187,7 @@ class DriveClient:
                         name=name if name.lower().endswith(".pdf") else f"{name}.pdf",
                         relative_path=f"{prefix}{name}",
                         drive_file_id=target_id,
+                        drive_parent_id=fid,
                         size_bytes=int(size) if size is not None else None,
                         modified_time=item.get("modifiedTime"),
                     )
@@ -227,3 +199,77 @@ class DriveClient:
 
     def media_request(self, file_id: str) -> Any:
         return self.service.files().get_media(fileId=file_id, supportsAllDrives=True)
+
+    # ---- write operations -------------------------------------------------------
+
+    def find_child(
+        self, parent_id: str, name: str, *, mime_type: str | None = None
+    ) -> dict[str, Any] | None:
+        """Return the first non-trashed item called ``name`` directly inside ``parent_id``."""
+        query = f"'{_quote(parent_id)}' in parents and name = '{_quote(name)}' and trashed = false"
+        if mime_type is not None:
+            query += f" and mimeType = '{_quote(mime_type)}'"
+        response = self._call(
+            lambda: self.service.files().list(
+                q=query,
+                fields="files(id, name, mimeType)",
+                pageSize=10,
+                supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
+            ),
+            f"lookup of {name!r} in folder {parent_id}",
+        )
+        files: list[dict[str, Any]] = response.get("files", [])
+        return files[0] if files else None
+
+    def create_folder(self, parent_id: str, name: str) -> str:
+        result = self._call(
+            lambda: self.service.files().create(
+                body={"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]},
+                fields="id",
+                supportsAllDrives=True,
+            ),
+            f"creation of folder {name!r} in {parent_id}",
+        )
+        return str(result["id"])
+
+    def upload_file(
+        self,
+        parent_id: str,
+        name: str,
+        media_factory: Callable[[], Any],
+        *,
+        mime_type: str,
+        existing_id: str | None = None,
+    ) -> str:
+        """Create ``name`` in ``parent_id``, or replace the content of ``existing_id``.
+
+        ``media_factory`` builds a fresh media body for every attempt, so retries
+        always upload from the start.
+        """
+        if existing_id is not None:
+            result = self._call(
+                lambda: self.service.files().update(
+                    fileId=existing_id,
+                    media_body=media_factory(),
+                    fields="id",
+                    supportsAllDrives=True,
+                ),
+                f"update of {name!r}",
+            )
+        else:
+            result = self._call(
+                lambda: self.service.files().create(
+                    body={"name": name, "mimeType": mime_type, "parents": [parent_id]},
+                    media_body=media_factory(),
+                    fields="id",
+                    supportsAllDrives=True,
+                ),
+                f"upload of {name!r}",
+            )
+        return str(result["id"])
+
+
+def _quote(value: str) -> str:
+    """Escape a value for use inside a single-quoted Drive query string."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")

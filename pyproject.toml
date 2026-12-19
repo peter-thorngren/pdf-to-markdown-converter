@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "pdfmd"
 version = "1.0.0"
-description = "PDF to Markdown Converter: converts PDFs from a read-only Google Drive folder (or local disk) into local Markdown files plus conversion quality reports."
+description = "PDF to Markdown Converter: converts PDFs from Google Drive or local disk into Markdown and quality reports, with optional Drive upload."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "AGPL-3.0-or-later"

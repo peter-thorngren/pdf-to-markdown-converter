@@ -12,8 +12,8 @@ import pytest
 from typer.testing import CliRunner
 
 from pdfmd import __version__, cli
-from pdfmd.drive.client import DriveClient, ReadOnlyDriveService
-from tests.fakes import FOLDER, PDF, FakeDownloader, FakeDrive, FakeItem
+from pdfmd.drive.client import DriveClient
+from tests.fakes import FOLDER, PDF, FakeDownloader, FakeDrive, FakeItem, FakeMedia
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 runner = CliRunner()
@@ -147,7 +147,7 @@ def test_config_show_hides_secrets(isolated_env: Path) -> None:
         '{"refresh_token": "1//SECRET-REFRESH"}', encoding="utf-8"
     )
     res = invoke("config", "show")
-    assert res.exit_code == 0 and "SECRET" not in res.stdout and "read-only" in res.stdout
+    assert res.exit_code == 0 and "SECRET" not in res.stdout and "read/write" in res.stdout
 
 
 def test_health(tmp_path: Path) -> None:
@@ -210,7 +210,7 @@ def test_auth_status_authenticated(isolated_env: Path) -> None:
                 "client_id": "c",
                 "client_secret": "s",
                 "token_uri": "https://oauth2.googleapis.com/token",
-                "scopes": ["https://www.googleapis.com/auth/drive.readonly"],
+                "scopes": ["https://www.googleapis.com/auth/drive"],
                 "expiry": expiry,
             }
         )
@@ -229,7 +229,7 @@ def test_auth_login_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(auth, "login", lambda settings, **k: None)
     res = invoke("auth", "login", "--no-browser")
-    assert res.exit_code == 0 and "read-only" in res.stdout
+    assert res.exit_code == 0 and "read/write" in res.stdout
 
 
 def test_auth_logout(isolated_env: Path) -> None:
@@ -268,7 +268,7 @@ def fake_drive(monkeypatch: pytest.MonkeyPatch) -> FakeDrive:
         )
     )
     monkeypatch.setattr(auth, "load_credentials", lambda settings: object())
-    monkeypatch.setattr(client_mod, "build_service", lambda creds: ReadOnlyDriveService(d))
+    monkeypatch.setattr(client_mod, "build_service", lambda creds: d)
     monkeypatch.setattr(downloader, "_default_downloader", FakeDownloader)
     monkeypatch.setattr(DriveClient, "__init__", _fast_client_init)
     return d
@@ -286,7 +286,7 @@ def test_convert_drive_folder(fake_drive: FakeDrive, tmp_path: Path) -> None:
     res = invoke("convert", "--folder", url, "--output", str(out))
     assert res.exit_code == 0, res.stdout
     assert (out / "Annual_Report" / "converted" / "Annual_Report.md").is_file()
-    assert "read-only" in res.stdout
+    assert "top level only" in res.stdout
     res = invoke(
         "convert", "--folder", "ROOTFOLDER01", "--output", str(out / "r"), "--recursive", "--json"
     )
@@ -295,6 +295,45 @@ def test_convert_drive_folder(fake_drive: FakeDrive, tmp_path: Path) -> None:
     names = sorted(Path(r["converted_path"]).name for r in data["results"])
     assert names[0] != names[1] and all(n.startswith("Annual_Report_") for n in names)
     assert {c for c, _ in fake_drive.calls} <= {"list", "get", "get_media"}
+
+
+def test_convert_drive_upload(
+    fake_drive: FakeDrive, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pdfmd.drive import uploader
+
+    monkeypatch.setattr(uploader, "_default_media", FakeMedia)
+    out = tmp_path / "out"
+    res = invoke("convert", "-f", "ROOTFOLDER01", "-o", str(out), "--upload")
+    assert res.exit_code == 0, res.stdout
+    flat = " ".join(res.stdout.split())
+    assert "uploaded to Drive" in flat and "1 document(s) uploaded" in flat
+    folder = next(i for i in fake_drive.items.values() if i.name == "output")
+    assert folder.parents == ["ROOTFOLDER01"]
+    uploaded = sorted(i.name for i in fake_drive.items.values() if folder.id in i.parents)
+    assert uploaded == ["Annual_Report.md", "Annual_Report_conversion_report.md"]
+    res = invoke(
+        "convert", "-f", "ROOTFOLDER01", "-o", str(out), "--upload", "--overwrite", "--json"
+    )
+    data = json.loads(res.stdout)
+    assert data["totals"]["uploaded"] == 1 and data["totals"]["upload_failed"] == 0
+    assert len(data["results"][0]["drive_upload_ids"]) == 2
+
+
+def test_convert_drive_upload_failure_exit_code(
+    fake_drive: FakeDrive, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pdfmd.drive import uploader
+
+    def broken(self: Any, parent_id: str) -> str:
+        raise RuntimeError("quota exceeded")
+
+    monkeypatch.setattr(uploader.DriveUploader, "output_folder", broken)
+    out = tmp_path / "out"
+    res = invoke("convert", "-f", "ROOTFOLDER01", "-o", str(out), "--upload")
+    flat = " ".join(res.stdout.split())
+    assert res.exit_code == 1 and "Drive upload failed: RuntimeError: quota exceeded" in flat
+    assert (out / "Annual_Report" / "converted" / "Annual_Report.md").is_file()
 
 
 def test_convert_drive_keep_pdfs(fake_drive: FakeDrive, tmp_path: Path) -> None:

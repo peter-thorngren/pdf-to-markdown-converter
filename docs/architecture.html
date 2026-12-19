@@ -23,6 +23,7 @@
 <li><a href="installation.html">Installation</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="configuration.html">Configuration</a></li>
+<li><a href="oauth-clients.html">OAuth clients</a></li>
 <li><a href="cli-reference.html">CLI reference</a></li>
 <li><a href="architecture.html" aria-current="page">Architecture</a></li>
 <li><a href="conversion.html">Conversion</a></li>
@@ -34,35 +35,37 @@
 </nav>
 <main id="content" tabindex="-1">
 <h1>Architecture</h1>
-<p class="lead">pdfmd is a modular Python package. Input (Google Drive) and output (local filesystem) are isolated
-from each other; the conversion and quality modules never import Drive code.</p>
+<p class="lead">pdfmd is a modular Python package. Drive discovery/upload is orchestrated separately from conversion;
+the conversion, quality and local-output modules never import Drive or Google libraries.</p>
 
 <h2>Processing workflow</h2>
 <ol>
-<li><strong>Download</strong>: the PDF is fetched from Drive with read-only permissions into a private temp directory
+<li><strong>Download</strong>: the PDF is fetched from Drive into a private temp directory
 (skipped for local files).</li>
 <li><strong>Examine</strong>: page count, text availability, images, vector drawings, links, fonts, columns, heading and footnote candidates.</li>
 <li><strong>Extract</strong>: PyMuPDF4LLM produces Markdown per page.</li>
 <li><strong>Validate</strong>: converted words are compared with the PDF's text layer; column order is checked.</li>
 <li><strong>Recover</strong>: column-aware re-extraction, pdfplumber fallback, link re-attachment, optional OCR.</li>
-<li><strong>Report</strong>: 13 detectors produce findings with recommendations; the document is classified.</li>
+<li><strong>Report</strong>: 13 page detectors and one document-level detector produce findings with recommendations; the document is classified.</li>
 <li><strong>Save</strong>: both Markdown files are written atomically into the PDF's own local output folder and verified.</li>
+<li><strong>Upload</strong> (optional, <code>--upload</code>): only the verified local pair is copied to an <code>output</code> subfolder next to the PDF in Drive.</li>
 <li><strong>Clean up</strong>: the temporary PDF is deleted unless retention was requested.</li>
 </ol>
 
 <h2>Package layout</h2>
 <pre class="tree"><code>src/pdfmd/
 ├── cli.py              Typer CLI, progress reporting, exit codes
-├── config.py           Pydantic Settings (TOML, env, .env, CLI overrides); read-only scope constant
+├── config.py           Pydantic Settings (TOML, env, .env, CLI overrides); Drive scope constant
 ├── models.py           Pydantic data models (issues, results, batch summary)
-├── pipeline.py         Batch orchestration: download → convert → report → save → clean up
+├── pipeline.py         Batch orchestration: download → convert → report → save → upload → clean up
 ├── health.py           pdfmd health
 ├── capabilities.py     pdfmd capabilities (runtime-probed)
 ├── selftest.py         pdfmd test (bundled PDF, sockets blocked)
 ├── drive/
 │   ├── auth.py         OAuth installed-app flow, token cache (0600), refresh, status
-│   ├── client.py       ReadOnlyDriveService allow-list proxy, folder discovery, error mapping
-│   └── downloader.py   Secure temp downloads, size/header verification, cleanup
+│   ├── client.py       Drive service, folder discovery, error mapping
+│   ├── downloader.py   Secure temp downloads, size/header verification, cleanup
+│   └── uploader.py     Optional upload of output to an output subfolder next to each PDF
 ├── conversion/
 │   ├── engine.py       Per-document pipeline (examine, extract, validate, recover, assess)
 │   ├── extractor.py    PyMuPDF examination, PyMuPDF4LLM primary, legacy column mode, pdfplumber secondary
@@ -82,16 +85,17 @@ from each other; the conversion and quality modules never import Drive code.</p>
 
 <h2>Key design decisions</h2>
 <ul>
-<li><strong>Read-only by construction.</strong> The Drive service object is wrapped in <code>ReadOnlyDriveService</code>,
-which exposes only <code>files().list</code>, <code>files().get</code> and <code>files().get_media</code>. Any other attribute raises
-<code>ReadOnlyViolationError</code>. Tests also scan the source tree for upload or write primitives.</li>
+<li><strong>Read/write Drive access.</strong> pdfmd requests the full <code>drive</code> scope and uses the
+<code>googleapiclient</code> Drive v3 service directly, with no allow-list. Without <code>--upload</code> a run only lists and downloads files; with it, pdfmd also creates the output
+subfolder and creates or updates the uploaded Markdown files.</li>
 <li><strong>Stage-specific errors.</strong> Download, conversion, quality-check and local-write failures raise different
 exception types, so the batch summary reports exactly which stage failed.</li>
 <li><strong>Output as a unit.</strong> The converted file and its report are written together; either both are current or
 the previous pair is restored.</li>
 <li><strong>Provenance.</strong> Every output file carries a <code>pdfmd_source_key</code> (a hash of the Drive file ID or local path)
 so pdfmd never overwrites a file that belongs to a different source.</li>
-<li><strong>No hidden network use.</strong> Network access is only used for Google OAuth and Drive downloads.
+<li><strong>No hidden network use.</strong> Network access is used only for Google OAuth and explicit Drive
+discovery, download and optional upload API calls.
 <code>pdfmd test</code> runs with sockets blocked to prove it.</li>
 </ul>
 
@@ -104,10 +108,11 @@ so pdfmd never overwrites a file that belongs to a different source.</li>
 <tr><td>Conversion</td><td>Malformed, encrypted, empty PDF</td><td>Failure report, no converted file, batch continues.</td></tr>
 <tr><td>Quality check</td><td>Detector crash</td><td>Reported as <code>quality-check</code> failure with a failure report.</td></tr>
 <tr><td>Local write</td><td>Permission denied, disk full, verification mismatch</td><td>Rolled back; reported as <code>local-write</code> failure; completed files of other documents are kept.</td></tr>
+<tr><td>Drive upload</td><td>Folder/file permission denied, Drive/network failure</td><td>Local output is kept; the document records <code>upload_error</code> and the batch exits 1.</td></tr>
 </tbody>
 </table>
 <footer class="page-footer">
-  <span>pdfmd 1.0.0 · Google Drive is read-only input; all output stays local.</span>
+  <span>pdfmd 1.0.0 · Local-first output; Drive upload is opt-in.</span>
   <span><a href="cli-reference.html">← CLI reference</a> · <a href="conversion.html">Conversion →</a></span>
 </footer>
 </main>
