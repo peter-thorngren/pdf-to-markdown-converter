@@ -30,7 +30,14 @@ from pdfmd.models import (
 )
 from pdfmd.output.directories import OutputLayout
 from pdfmd.output.naming import NamedSource, assign_stems
-from pdfmd.output.writer import PairPlan, plan_pair, read_source_key, source_key, write_pair
+from pdfmd.output.writer import (
+    PairPlan,
+    plan_pair,
+    prepare_pair,
+    read_source_key,
+    source_key,
+    write_pair,
+)
 from pdfmd.quality.report import render_failure_report, render_report
 from pdfmd.utils.errors import (
     ConversionError,
@@ -142,6 +149,7 @@ class BatchProcessor:
             )
 
         try:
+            prepare_pair(plan)
             with self.fetcher.fetch(source) as pdf_path:
                 return self._convert_and_write(source, pdf_path, plan, started)
         except DriveError as exc:

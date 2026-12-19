@@ -11,12 +11,16 @@ export PDFMD_OUTPUT_DIR="$HOME/ConvertedPDFs"     # or output_dir in pdfmd.toml<
 
 <h2>Directory organisation</h2>
 <pre class="tree"><code>output/
-├── converted/                       required deliverable 1: converted Markdown
-│   ├── Annual_Report.md
-│   └── Technical_Manual.md
-├── reports/                         required deliverable 2: quality reports
-│   ├── Annual_Report_conversion_report.md
-│   └── Technical_Manual_conversion_report.md
+├── Annual_Report/                   one folder per source PDF
+│   ├── converted/                   required deliverable 1: converted Markdown
+│   │   └── Annual_Report.md
+│   └── reports/                     required deliverable 2: quality report
+│       └── Annual_Report_conversion_report.md
+├── Technical_Manual/
+│   ├── converted/
+│   │   └── Technical_Manual.md
+│   └── reports/
+│       └── Technical_Manual_conversion_report.md
 ├── manifests/                       optional: JSON batch summaries (metadata only)
 │   └── batch-20260101T120000000000Z.json
 ├── logs/                            optional: pdfmd.log when write_log_file = true
@@ -25,7 +29,7 @@ export PDFMD_OUTPUT_DIR="$HOME/ConvertedPDFs"     # or output_dir in pdfmd.toml<
 
 <h2>Filename conventions</h2>
 <ul>
-<li><code>Annual Report.pdf</code> → <code>converted/Annual_Report.md</code> and <code>reports/Annual_Report_conversion_report.md</code>.</li>
+<li><code>Annual Report.pdf</code> → <code>Annual_Report/converted/Annual_Report.md</code> and <code>Annual_Report/reports/Annual_Report_conversion_report.md</code>.</li>
 <li>Whitespace becomes <code>_</code>; characters invalid on Windows (<code>&lt;&gt;:"/\|?*</code> and control characters) are replaced;
 <code>..</code> sequences are removed; Windows reserved names (<code>CON</code>, <code>NUL</code>, <code>COM1</code>…) get a leading <code>_</code>;
 stems are limited to 120 characters; Unicode letters are kept.</li>
@@ -36,11 +40,13 @@ stems are limited to 120 characters; Unicode letters are kept.</li>
 <p>Drive folders (especially with <code>--recursive</code>) can contain several PDFs with the same name. If two sources in a batch
 map to the same name (compared case-insensitively), <em>each</em> of them gets a 6-character suffix derived from its
 Google Drive file ID (or absolute local path):</p>
-<pre><code>Annual_Report_a1b2c3.md      Annual_Report_a1b2c3_conversion_report.md
-Annual_Report_d4e5f6.md      Annual_Report_d4e5f6_conversion_report.md</code></pre>
+<pre><code>Annual_Report_a1b2c3/        converted/Annual_Report_a1b2c3.md
+                             reports/Annual_Report_a1b2c3_conversion_report.md
+Annual_Report_d4e5f6/        converted/Annual_Report_d4e5f6.md
+                             reports/Annual_Report_d4e5f6_conversion_report.md</code></pre>
 <p>The suffix is deterministic: the same file always gets the same name, regardless of processing order. Across runs,
 if <code>Annual_Report.md</code> already exists but belongs to a different source (checked via the <code>pdfmd_source_key</code>
-front-matter field), the new document is written under its suffixed name and the report notes this.</p>
+front-matter field), the new document is written in a suffixed folder and the report notes this.</p>
 
 <h2>Overwrite behaviour</h2>
 <ul>

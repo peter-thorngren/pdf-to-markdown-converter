@@ -31,8 +31,10 @@ def test_two_files_per_pdf_and_manifest(out_dir: Path) -> None:
     summary = run(out_dir, [src(FIX / "sample.pdf")])
     r = summary.results[0]
     assert r.outcome == OutcomeKind.COMPLETE and r.assessment == Assessment.PASSED
-    assert r.converted_path == (out_dir / "converted" / "sample.md").resolve()
-    assert r.report_path == (out_dir / "reports" / "sample_conversion_report.md").resolve()
+    assert r.converted_path == (out_dir / "sample" / "converted" / "sample.md").resolve()
+    assert (
+        r.report_path == (out_dir / "sample" / "reports" / "sample_conversion_report.md").resolve()
+    )
     text = r.converted_path.read_text(encoding="utf-8")
     assert (
         text.startswith("---\n")
@@ -44,9 +46,12 @@ def test_two_files_per_pdf_and_manifest(out_dir: Path) -> None:
     assert exit_code_for(summary) == 0
 
 
-def test_default_output_directory_is_created_in_cwd() -> None:
+def test_default_output_directory_is_created_in_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
     summary = run(Path("output"), [src(FIX / "sample.pdf")])
-    assert Path("output/converted/sample.md").is_file()
+    assert Path("output/sample/converted/sample.md").is_file()
     assert summary.output_dir == Path("output").resolve()
 
 
@@ -65,15 +70,17 @@ def test_failures_do_not_stop_batch_and_keep_completed_output(out_dir: Path) -> 
     assert failed.report_path and "Processing failed" in failed.report_path.read_text(
         encoding="utf-8"
     )
-    assert not (out_dir / "converted" / "corrupted.md").exists()
-    assert (out_dir / "converted" / "sample.md").exists()
+    assert not (out_dir / "corrupted" / "converted" / "corrupted.md").exists()
+    assert (out_dir / "sample" / "converted" / "sample.md").exists()
     assert exit_code_for(summary) == 1
 
 
 def test_scanned_without_ocr_writes_report_only(out_dir: Path) -> None:
     r = run(out_dir, [src(FIX / "scanned.pdf")]).results[0]
     assert r.outcome == OutcomeKind.FAILED and r.assessment == Assessment.FAILED_QUALITY
-    assert r.converted_path is None and not (out_dir / "converted" / "scanned.md").exists()
+    assert (
+        r.converted_path is None and not (out_dir / "scanned" / "converted" / "scanned.md").exists()
+    )
     assert "no converted Markdown file was written" in r.report_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
 
 
@@ -104,6 +111,8 @@ def test_duplicate_names_in_batch(tmp_path: Path, out_dir: Path) -> None:
         stem = r.converted_path.stem  # type: ignore[union-attr]
         assert stem.endswith(short_hash(r.source.source_id))
         assert r.report_path.name == f"{stem}_conversion_report.md"  # type: ignore[union-attr]
+        assert r.report_path.parents[1] == r.converted_path.parents[1]  # type: ignore[union-attr]
+    assert len({r.converted_path.parents[1] for r in summary.results}) == 2  # type: ignore[union-attr]
 
 
 def test_existing_output_protected_and_overwrite(out_dir: Path) -> None:
@@ -127,7 +136,9 @@ def test_different_source_same_name_across_runs(tmp_path: Path, out_dir: Path) -
     r = run(out_dir, [src(other)]).results[0]
     assert r.outcome == OutcomeKind.COMPLETE and r.converted_path.name != "sample.md"  # type: ignore[union-attr]
     assert "different source" in r.report_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
-    assert "zebra-quartz-nine" in (out_dir / "converted" / "sample.md").read_text(encoding="utf-8")
+    assert "zebra-quartz-nine" in (out_dir / "sample" / "converted" / "sample.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_dry_run_writes_nothing(out_dir: Path) -> None:

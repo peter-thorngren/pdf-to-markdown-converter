@@ -79,7 +79,7 @@ def list_capabilities(settings: Settings) -> list[Capability]:
         Capability(
             name="Quality-report generation",
             available=True,
-            detail="one Markdown report per PDF in <output>/reports/",
+            detail="one Markdown report per PDF in its per-document output folder",
         ),
         Capability(
             name="Local file writing",

@@ -21,8 +21,8 @@ generated: "2026-12-16T19:54:37+00:00"
 | Extraction method | pymupdf4llm |
 | OCR status | Disabled |
 | Application version | pdfmd 1.0.0 |
-| Local converted file | ./sample-output/converted/sample.md |
-| Local report file | ./sample-output/reports/sample_conversion_report.md |
+| Local converted file | ./sample-output/sample/converted/sample.md |
+| Local report file | ./sample-output/sample/reports/sample_conversion_report.md |
 | Processing time | 0.82 s |
 
 ## Conversion Summary

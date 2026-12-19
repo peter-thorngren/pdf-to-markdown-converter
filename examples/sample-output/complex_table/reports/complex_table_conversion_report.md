@@ -21,8 +21,8 @@ generated: "2026-12-16T19:54:38+00:00"
 | Extraction method | pymupdf4llm |
 | OCR status | Disabled |
 | Application version | pdfmd 1.0.0 |
-| Local converted file | ./sample-output/converted/complex_table.md |
-| Local report file | ./sample-output/reports/complex_table_conversion_report.md |
+| Local converted file | ./sample-output/complex_table/converted/complex_table.md |
+| Local report file | ./sample-output/complex_table/reports/complex_table_conversion_report.md |
 | Processing time | 0.59 s |
 
 ## Conversion Summary

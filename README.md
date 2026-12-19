@@ -63,12 +63,14 @@ Exit codes: 0 ok, 1 documents failed/partial, 2 usage/config, 3 auth, 4 Drive ac
 
 ```
 output/
-├── converted/Annual_Report.md
-├── reports/Annual_Report_conversion_report.md
+├── Annual_Report/
+│   ├── converted/Annual_Report.md
+│   └── reports/Annual_Report_conversion_report.md
 └── manifests/batch-<timestamp>.json
 ```
 
-Duplicate names get a stable suffix from the Drive file ID (`Annual_Report_a1b2c3.md`).
+Each PDF gets a folder named after its sanitized filename. Duplicate names get a stable
+suffix from the Drive file ID (`Annual_Report_a1b2c3/`).
 Existing files are never overwritten without `--overwrite`. See
 [`examples/sample-output/`](examples/sample-output/) for a real converted file and report.
 

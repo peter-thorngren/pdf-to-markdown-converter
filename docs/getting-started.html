@@ -41,17 +41,18 @@
 <p>Local conversion needs no authentication and never opens a network connection. The output is written to
 <code>./output/</code> in the current directory:</p>
 <pre class="tree"><code>output/
-├── converted/
-│   └── Annual_Report.md
-├── reports/
-│   └── Annual_Report_conversion_report.md
+├── Annual_Report/
+│   ├── converted/
+│   │   └── Annual_Report.md
+│   └── reports/
+│       └── Annual_Report_conversion_report.md
 └── manifests/
     └── batch-20260101T120000000000Z.json</code></pre>
 <p>Convert every PDF in a local folder (add <code>--recursive</code> to include subfolders):</p>
 <pre><code>pdfmd convert-file --input ~/Documents/pdfs --recursive --output ~/Documents/ConvertedPDFs</code></pre>
 
 <h2>2. Read the quality report</h2>
-<p>Open <code>output/reports/Annual_Report_conversion_report.md</code>. The top line states the
+<p>Open <code>output/Annual_Report/reports/Annual_Report_conversion_report.md</code>. The top line states the
 <strong>final assessment</strong> (<em>Passed</em>, <em>Passed with warnings</em>, <em>Failed quality checks</em> or
 <em>Processing failed</em>). Each finding lists the page, an excerpt, and a recommended action. Work through the
 <em>Review Checklist</em> section. See <a href="quality-reports.html">Quality reports</a>.</p>

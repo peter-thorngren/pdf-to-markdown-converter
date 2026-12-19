@@ -23,7 +23,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pdfmd.output.directories import OutputLayout, check_free_space, ensure_within
+from pdfmd.output.directories import OutputLayout, check_free_space, check_writable, ensure_within
 from pdfmd.output.naming import converted_filename, disambiguated_stem, report_filename
 from pdfmd.utils.errors import OutputPermissionError, OutputWriteError, UnsafePathError
 from pdfmd.utils.logging import get_logger
@@ -66,8 +66,11 @@ class PairPlan:
 
 
 def _paths(layout: OutputLayout, stem: str) -> tuple[Path, Path]:
-    converted = ensure_within(layout.converted, layout.converted / converted_filename(stem))
-    report = ensure_within(layout.reports, layout.reports / report_filename(stem))
+    document_dir = ensure_within(layout.root, layout.root / stem)
+    converted_dir = document_dir / layout.converted.name
+    reports_dir = document_dir / layout.reports.name
+    converted = ensure_within(document_dir, converted_dir / converted_filename(stem))
+    report = ensure_within(document_dir, reports_dir / report_filename(stem))
     return converted, report
 
 
@@ -130,6 +133,20 @@ def _write_temp(directory: Path, content: str) -> Path:
     return tmp
 
 
+def prepare_pair(plan: PairPlan) -> None:
+    """Create and verify the per-document destination folders."""
+    for directory in {plan.converted_path.parent, plan.report_path.parent}:
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except PermissionError as exc:
+            raise OutputPermissionError(
+                f"Cannot create output directory {directory}: {exc}"
+            ) from exc
+        except OSError as exc:
+            raise OutputWriteError(f"Cannot create output directory {directory}: {exc}") from exc
+        check_writable(directory)
+
+
 def write_pair(
     plan: PairPlan, converted_md: str | None, report_md: str
 ) -> tuple[Path | None, Path]:
@@ -146,6 +163,7 @@ def write_pair(
     if converted_md is not None:
         targets.insert(0, (plan.converted_path, converted_md))
 
+    prepare_pair(plan)
     needed = sum(len(c.encode("utf-8")) for _, c in targets) * 2
     for directory in {p.parent for p, _ in targets}:
         check_free_space(directory, needed)
@@ -201,12 +219,11 @@ def _rollback(
 def cleanup_stray_temp_files(layout: OutputLayout) -> int:
     """Remove temp/backup files left behind by a crashed earlier run."""
     removed = 0
-    for directory in (layout.converted, layout.reports):
-        if not directory.is_dir():
-            continue
-        for path in directory.iterdir():
-            if path.name.startswith(TEMP_PREFIX) and path.is_file():
-                with contextlib.suppress(OSError):
-                    path.unlink()
-                    removed += 1
+    if not layout.root.is_dir():
+        return removed
+    for path in layout.root.rglob(f"{TEMP_PREFIX}*"):
+        if path.is_file():
+            with contextlib.suppress(OSError):
+                path.unlink()
+                removed += 1
     return removed

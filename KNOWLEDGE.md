@@ -15,8 +15,8 @@ behaviour, decisions or limitations change.
 user-specified Google Drive folder (or the local disk) into Markdown. For every
 processed PDF it writes two local files:
 
-1. `output/converted/<name>.md`: the converted content, with provenance front matter.
-2. `output/reports/<name>_conversion_report.md`: a quality report with findings,
+1. `output/<name>/converted/<name>.md`: the converted content, with provenance front matter.
+2. `output/<name>/reports/<name>_conversion_report.md`: a quality report with findings,
    excerpts, recovery status and recommended corrections.
 
 Version: 1.0.0. Licence: AGPL-3.0-or-later (required by the PyMuPDF dependency).
@@ -79,8 +79,9 @@ licence from Artifex would be needed for closed-source distribution.
 
 ```
 output/
-├── converted/   <stem>.md
-├── reports/     <stem>_conversion_report.md
+├── <stem>/
+│   ├── converted/   <stem>.md
+│   └── reports/     <stem>_conversion_report.md
 ├── manifests/   batch-<UTC timestamp>.json   (metadata only)
 ├── logs/        pdfmd.log                     (only if write_log_file)
 └── downloads/   retained PDFs                 (only with --keep-pdfs)
@@ -91,6 +92,8 @@ output/
   backup existing → `os.replace` → on failure restore backups and delete temps.
 * Free-space check (needed × 2 + 5 MB), writability probe, traversal guard
   (`ensure_within`), verification read-back of `pdfmd_source_key` before cleanup.
+* Each source PDF has its own output folder. The converted Markdown and report are
+  stored in the configured `converted_subdir` and `reports_subdir` within that folder.
 * Existing outputs: skipped unless `--overwrite` (decided before download). With
   overwrite, both files are replaced; if the new run produces no converted file, the
   stale one is removed. Files without our source key (or another source's key) are
@@ -151,8 +154,8 @@ A completed extraction is never automatically "accurate"; reports state the limi
 `sanitize_stem`: drop `.pdf`, NFC, replace `<>:"/\|?*` and control chars, remove `..`,
 collapse whitespace/underscores to `_`, trim `._-`, prefix Windows reserved names
 with `_`, max 120 chars, fallback `document`. Collisions within a batch (casefolded)
-→ every member gets `_<sha256(source_id)[:6]>`. `source_id` = `gdrive:<fileId>` or
-`local:<absolute posix path>`. Front matter stores `pdfmd_source_key`
+→ every member gets its own folder with `_<sha256(source_id)[:6]>` appended.
+`source_id` = `gdrive:<fileId>` or `local:<absolute posix path>`. Front matter stores `pdfmd_source_key`
 = `sha256(source_id)[:16]` (no local paths leak into files).
 
 ## 10. Error handling
@@ -215,10 +218,12 @@ documents (`--overwrite`).
   Notable findings: PyMuPDF4LLM 2.2 layout mode drops hyperlinks (added anchor-text
   re-attachment) and can interleave columns (added legacy column-mode recovery);
   generic `Symbol` font removed from math-font heuristics (used for bullets).
+* 2026-12-19: Grouped each PDF's Markdown and quality report in its own output
+  folder while preserving configurable `converted/` and `reports/` subfolders.
 
 ## 16. Future improvements
 
-* Optional image extraction to `output/converted/<stem>_images/` with alt-text placeholders.
+* Optional image extraction to `output/<stem>/converted/<stem>_images/` with alt-text placeholders.
 * LaTeX reconstruction for math (local models only, opt-in).
 * Incremental Drive sync using `modifiedTime` to re-convert only changed files.
 * Parallel processing with a bounded worker pool.

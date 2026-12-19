@@ -119,9 +119,12 @@ def run_selftest(*, keep: bool = False, ocr: bool = False) -> SelfTestResult:
 
         md = conv.read_text(encoding="utf-8")
         report = rep.read_text(encoding="utf-8")
+        document_dir = conv.parents[1]
         check(
-            "Output stored in local converted/ and reports/ folders",
-            conv.parent == layout.converted and rep.parent == layout.reports,
+            "Output stored in per-document converted/ and reports/ folders",
+            document_dir.parent == layout.root
+            and conv.parent == document_dir / layout.converted.name
+            and rep.parent == document_dir / layout.reports.name,
         )
         check(
             "Report paired with converted file",
@@ -174,11 +177,7 @@ def run_selftest(*, keep: bool = False, ocr: bool = False) -> SelfTestResult:
             "Existing output protected without --overwrite",
             again.results[0].outcome == OutcomeKind.SKIPPED and conv.stat().st_mtime_ns == before,
         )
-        stray = [
-            p.name
-            for p in (*layout.converted.iterdir(), *layout.reports.iterdir())
-            if p.name.startswith(".pdfmd-")
-        ]
+        stray = [p.name for p in layout.root.rglob("*") if p.name.startswith(".pdfmd-")]
         check("No temporary files left behind", not stray, ", ".join(stray))
         return SelfTestResult(checks=checks, output_dir=str(tmp) if keep else None)
     finally:

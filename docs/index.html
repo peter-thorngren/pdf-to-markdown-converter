@@ -35,7 +35,7 @@
 <main id="content" tabindex="-1">
 <h1>PDF to Markdown Converter</h1>
 <p class="lead">pdfmd converts PDF documents into clean, structured Markdown and writes a
-<strong>conversion quality report</strong> next to every converted file. Source PDFs can come
+<strong>conversion quality report</strong> alongside each converted file in its own PDF folder. Source PDFs can come
 from a Google Drive folder (read-only) or from your own computer.</p>
 
 <div class="callout ok"><strong>Local-only output.</strong> Google Drive is used exclusively as a
@@ -51,8 +51,9 @@ pdfmd test                          # offline self-test with the bundled PDF
 pdfmd convert-file --input report.pdf</code></pre>
 <p>Result:</p>
 <pre class="tree"><code>output/
-├── converted/report.md
-├── reports/report_conversion_report.md
+├── report/
+│   ├── converted/report.md
+│   └── reports/report_conversion_report.md
 └── manifests/batch-&lt;timestamp&gt;.json</code></pre>
 
 <p>To convert a whole Google Drive folder, set up OAuth once (see

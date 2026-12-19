@@ -37,9 +37,10 @@ def layout(tmp_path: Path) -> OutputLayout:
 def test_layout_creates_directories(tmp_path: Path) -> None:
     lay = OutputLayout.build(tmp_path / "a" / "b", converted="md", reports="qa")
     lay.ensure(manifests=True, logs=True)
-    for d in (lay.converted, lay.reports, lay.manifests, lay.logs):
+    for d in (lay.root, lay.manifests, lay.logs):
         assert d.is_dir()
     assert lay.converted.name == "md"
+    assert lay.reports.name == "qa"
 
 
 def test_layout_rejects_file_in_place_of_directory(tmp_path: Path) -> None:
@@ -96,10 +97,10 @@ def test_plan_and_write_new_pair(layout: OutputLayout) -> None:
     plan = plan_pair(layout, "Doc", "src", overwrite=False)
     assert plan.action == "write"
     conv, rep = write_pair(plan, doc("src", "converted"), doc("src", "report"))
-    assert conv == layout.converted / "Doc.md"
-    assert rep == layout.reports / "Doc_conversion_report.md"
+    assert conv == layout.root / "Doc" / "converted" / "Doc.md"
+    assert rep == layout.root / "Doc" / "reports" / "Doc_conversion_report.md"
     assert read_source_key(conv) == source_key("src")
-    assert not [p for p in layout.converted.iterdir() if p.name.startswith(".pdfmd")]
+    assert not [p for p in layout.root.rglob("*") if p.name.startswith(".pdfmd")]
 
 
 def test_existing_same_source_skipped_without_overwrite(layout: OutputLayout) -> None:
@@ -122,26 +123,32 @@ def test_overwrite_replaces_both(layout: OutputLayout) -> None:
 
 
 def test_incomplete_previous_output_is_reported(layout: OutputLayout) -> None:
-    (layout.converted / "Doc.md").write_text(doc("src"), encoding="utf-8")
+    converted = layout.root / "Doc" / "converted" / "Doc.md"
+    converted.parent.mkdir(parents=True)
+    converted.write_text(doc("src"), encoding="utf-8")
     plan = plan_pair(layout, "Doc", "src", overwrite=False)
     assert plan.action == "skip" and "incomplete" in (plan.reason or "")
 
 
 def test_foreign_file_triggers_disambiguation(layout: OutputLayout) -> None:
-    (layout.converted / "Doc.md").write_text("my own notes, not from pdfmd", encoding="utf-8")
+    foreign = layout.root / "Doc" / "converted" / "Doc.md"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_text("my own notes, not from pdfmd", encoding="utf-8")
     plan = plan_pair(layout, "Doc", "src", overwrite=True)
     assert plan.stem.startswith("Doc_") and plan.action == "write"
     assert plan.notes
-    assert (layout.converted / "Doc.md").read_text(
-        encoding="utf-8"
-    ) == "my own notes, not from pdfmd"
+    assert foreign.read_text(encoding="utf-8") == "my own notes, not from pdfmd"
 
 
 def test_foreign_files_on_both_names_raise(layout: OutputLayout) -> None:
     from pdfmd.output.naming import disambiguated_stem
 
-    (layout.converted / "Doc.md").write_text(doc("other"), encoding="utf-8")
-    (layout.converted / f"{disambiguated_stem('Doc', 'src')}.md").write_text(
+    converted_dir = layout.root / "Doc" / "converted"
+    alternate_dir = layout.root / disambiguated_stem("Doc", "src") / "converted"
+    converted_dir.mkdir(parents=True)
+    alternate_dir.mkdir(parents=True)
+    (converted_dir / "Doc.md").write_text(doc("other"), encoding="utf-8")
+    (alternate_dir / f"{disambiguated_stem('Doc', 'src')}.md").write_text(
         doc("other2"), encoding="utf-8"
     )
     with pytest.raises(OutputWriteError):
@@ -155,11 +162,12 @@ def test_invalid_stem_rejected(layout: OutputLayout) -> None:
 
 
 def test_failure_report_removes_stale_converted(layout: OutputLayout) -> None:
-    write_pair(plan_pair(layout, "Doc", "src", overwrite=False), doc("src"), doc("src"))
+    plan = plan_pair(layout, "Doc", "src", overwrite=False)
+    write_pair(plan, doc("src"), doc("src"))
     plan = plan_pair(layout, "Doc", "src", overwrite=True)
     conv, rep = write_pair(plan, None, doc("src", "failure"))
     assert conv is None
-    assert not (layout.converted / "Doc.md").exists()
+    assert not plan.converted_path.exists()
     assert "failure" in rep.read_text(encoding="utf-8")
 
 
@@ -183,14 +191,9 @@ def test_write_failure_rolls_back(layout: OutputLayout, monkeypatch: pytest.Monk
     with pytest.raises(OutputWriteError):
         write_pair(plan, doc("src", "NEW"), doc("src", "NEWREP"))
     monkeypatch.setattr(writer.os, "replace", real_replace)
-    assert "OLD" in (layout.converted / "Doc.md").read_text(encoding="utf-8")
-    assert "OLDREP" in (layout.reports / "Doc_conversion_report.md").read_text(encoding="utf-8")
-    leftovers = [
-        p.name
-        for d in (layout.converted, layout.reports)
-        for p in d.iterdir()
-        if p.name.startswith(".pdfmd")
-    ]
+    assert "OLD" in plan.converted_path.read_text(encoding="utf-8")
+    assert "OLDREP" in plan.report_path.read_text(encoding="utf-8")
+    leftovers = [p.name for p in layout.root.rglob("*") if p.name.startswith(".pdfmd")]
     assert leftovers == []
 
 
@@ -205,7 +208,7 @@ def test_permission_error_during_write(
     monkeypatch.setattr(writer.tempfile, "mkstemp", deny)
     with pytest.raises(OutputPermissionError):
         write_pair(plan, "a", "b")
-    assert not (layout.converted / "Doc.md").exists()
+    assert not plan.converted_path.exists()
 
 
 def test_insufficient_disk_space_prevents_partial_write(
@@ -215,7 +218,7 @@ def test_insufficient_disk_space_prevents_partial_write(
     monkeypatch.setattr(directories.shutil, "disk_usage", lambda p: usage)
     with pytest.raises(InsufficientDiskSpaceError):
         write_pair(plan_pair(layout, "Doc", "src", overwrite=False), "a", "b")
-    assert list(layout.converted.iterdir()) == []
+    assert not list(layout.root.rglob("*.md"))
 
 
 def test_read_source_key_edge_cases(tmp_path: Path) -> None:
@@ -226,10 +229,14 @@ def test_read_source_key_edge_cases(tmp_path: Path) -> None:
 
 
 def test_cleanup_stray_temp_files(layout: OutputLayout) -> None:
-    (layout.converted / f"{writer.TEMP_PREFIX}x.md").write_text("tmp", encoding="utf-8")
-    (layout.reports / "keep.md").write_text("keep", encoding="utf-8")
+    converted = layout.root / "Doc" / "converted"
+    reports = layout.root / "Doc" / "reports"
+    converted.mkdir(parents=True)
+    reports.mkdir(parents=True)
+    (converted / f"{writer.TEMP_PREFIX}x.md").write_text("tmp", encoding="utf-8")
+    (reports / "keep.md").write_text("keep", encoding="utf-8")
     assert cleanup_stray_temp_files(layout) == 1
-    assert (layout.reports / "keep.md").exists()
+    assert (reports / "keep.md").exists()
 
 
 def test_windows_style_paths_are_portable(tmp_path: Path) -> None:

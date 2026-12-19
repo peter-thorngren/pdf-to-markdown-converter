@@ -272,10 +272,16 @@ def test_drive_batch_end_to_end(drive: FakeDrive, tmp_path: Path) -> None:
     assert outcomes["Annual_Report.pdf"] == OutcomeKind.COMPLETE
     assert outcomes["Archive/Annual_Report.pdf"] == OutcomeKind.COMPLETE
     assert outcomes["Linked"] == OutcomeKind.FAILED
-    converted = sorted(p.name for p in layout.converted.iterdir())
+    converted_paths = [r.converted_path for r in summary.results if r.converted_path is not None]
+    converted = sorted(p.name for p in converted_paths)
     assert len(converted) == 2 and all(n.startswith("Annual_Report_") for n in converted)
     assert 'google_drive_file_id: "FILE_A_0001"' in "".join(
-        p.read_text(encoding="utf-8") for p in layout.converted.iterdir()
+        p.read_text(encoding="utf-8") for p in converted_paths
+    )
+    assert all(
+        r.report_path is not None and r.report_path.parents[1] == r.converted_path.parents[1]
+        for r in summary.results
+        if r.converted_path is not None
     )
     assert not tmpdir.exists()
     # Only read operations were ever issued.

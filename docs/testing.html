@@ -40,7 +40,7 @@
 <p>Converts the bundled synthetic PDF (<code>src/pdfmd/resources/sample.pdf</code>) into a temporary directory with
 <strong>all socket connections blocked</strong>, then validates:</p>
 <ul>
-<li>both output files exist in <code>converted/</code> and <code>reports/</code> and are correctly paired;</li>
+<li>both output files exist in the PDF's own folder under <code>converted/</code> and <code>reports/</code>;</li>
 <li>expected text, special characters, six headings, bullet list, numbered list, table and two links;</li>
 <li>all five report sections, one recommendation per finding, and a stated final assessment;</li>
 <li>a second run without <code>--overwrite</code> leaves the files untouched;</li>

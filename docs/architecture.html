@@ -46,7 +46,7 @@ from each other; the conversion and quality modules never import Drive code.</p>
 <li><strong>Validate</strong>: converted words are compared with the PDF's text layer; column order is checked.</li>
 <li><strong>Recover</strong>: column-aware re-extraction, pdfplumber fallback, link re-attachment, optional OCR.</li>
 <li><strong>Report</strong>: 13 detectors produce findings with recommendations; the document is classified.</li>
-<li><strong>Save</strong>: both Markdown files are written atomically to the local output directory and verified.</li>
+<li><strong>Save</strong>: both Markdown files are written atomically into the PDF's own local output folder and verified.</li>
 <li><strong>Clean up</strong>: the temporary PDF is deleted unless retention was requested.</li>
 </ol>
 

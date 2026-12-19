@@ -39,7 +39,7 @@ class OutputLayout:
 
     def ensure(self, *, manifests: bool = False, logs: bool = False) -> None:
         """Create required directories and verify they are writable."""
-        dirs = [self.root, self.converted, self.reports]
+        dirs = [self.root]
         if manifests:
             dirs.append(self.manifests)
         if logs:

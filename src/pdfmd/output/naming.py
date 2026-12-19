@@ -1,7 +1,7 @@
 """Output filename conventions and deterministic collision handling.
 
-``Annual Report.pdf`` -> ``converted/Annual_Report.md`` and
-``reports/Annual_Report_conversion_report.md``.
+``Annual Report.pdf`` -> ``Annual_Report/converted/Annual_Report.md`` and
+``Annual_Report/reports/Annual_Report_conversion_report.md``.
 
 When two sources in the same batch normalise to the same stem (compared
 case-insensitively, because Windows and macOS filesystems usually are), every

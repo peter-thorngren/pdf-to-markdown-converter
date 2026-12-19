@@ -51,11 +51,12 @@ def test_version_command_and_flag() -> None:
     assert data["pdfmd"] == __version__
 
 
-def test_convert_file_default_output() -> None:
+def test_convert_file_default_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     res = invoke("convert-file", "--input", str(FIX / "sample.pdf"))
     assert res.exit_code == 0, res.stdout
-    assert Path("output/converted/sample.md").is_file()
-    assert Path("output/reports/sample_conversion_report.md").is_file()
+    assert Path("output/sample/converted/sample.md").is_file()
+    assert Path("output/sample/reports/sample_conversion_report.md").is_file()
     assert "Conversion summary" in res.stdout and "Local output directory" in res.stdout
 
 
@@ -65,7 +66,10 @@ def test_convert_file_custom_output_json(tmp_path: Path) -> None:
     assert res.exit_code == 0
     data = json.loads(res.stdout)
     assert data["totals"]["completed"] == 1
-    assert Path(data["results"][0]["converted_path"]).parent == (out / "converted").resolve()
+    assert (
+        Path(data["results"][0]["converted_path"]).parent
+        == (out / "sample" / "converted").resolve()
+    )
 
 
 def test_convert_file_existing_then_overwrite(tmp_path: Path) -> None:
@@ -185,7 +189,8 @@ def test_selftest_command() -> None:
 def test_selftest_keep() -> None:
     data = json.loads(invoke("test", "--keep", "--json").stdout)
     kept = Path(data["output_dir"])
-    assert (kept / "output" / "converted" / "sample.md").is_file()
+    assert (kept / "output" / "sample" / "converted" / "sample.md").is_file()
+    assert (kept / "output" / "sample" / "reports" / "sample_conversion_report.md").is_file()
     shutil.rmtree(kept)
 
 
@@ -280,7 +285,7 @@ def test_convert_drive_folder(fake_drive: FakeDrive, tmp_path: Path) -> None:
     url = "https://drive.google.com/drive/folders/ROOTFOLDER01?usp=sharing"
     res = invoke("convert", "--folder", url, "--output", str(out))
     assert res.exit_code == 0, res.stdout
-    assert (out / "converted" / "Annual_Report.md").is_file()
+    assert (out / "Annual_Report" / "converted" / "Annual_Report.md").is_file()
     assert "read-only" in res.stdout
     res = invoke(
         "convert", "--folder", "ROOTFOLDER01", "--output", str(out / "r"), "--recursive", "--json"
