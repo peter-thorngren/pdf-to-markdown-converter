@@ -169,7 +169,9 @@ def test_health_network_without_auth() -> None:
 def test_capabilities_truthful(monkeypatch: pytest.MonkeyPatch) -> None:
     data = {c["name"]: c for c in json.loads(invoke("capabilities", "--json").stdout)}
     assert data["Local PDF conversion"]["available"]
-    assert data["Upload to Google Drive"]["available"] is False
+    caps = json.loads(invoke("capabilities", "--json").stdout)
+    assert len(data) == len(caps)  # no capability is listed twice
+    assert data["Upload to Google Drive"]["available"]
     from pdfmd.conversion import ocr
 
     monkeypatch.setattr(ocr, "ocr_status", lambda: (False, "Tesseract binary not found"))

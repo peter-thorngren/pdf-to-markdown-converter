@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import itertools
 import re
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
+from urllib.parse import unquote
 
 from pdfmd import __version__
-from pdfmd.utils.text import normalise
+from pdfmd.utils.text import normalise, strip_markdown, words
 
 _HEADING_BOLD = re.compile(r"^(#{1,6})\s+\*\*(.+?)\*\*\s*$", re.M)
 _HEADING_TRAIL = re.compile(r"^(#{1,6}\s+.*?)\s+$", re.M)
@@ -22,7 +25,7 @@ def postprocess(md: str) -> str:
     """Clean up engine output without changing its content."""
     for lig, rep in _LIGATURES.items():
         md = md.replace(lig, rep)
-    md = _HEADING_BOLD.sub(r"\1 \2", md)
+    md = _HEADING_BOLD.sub(lambda m: f"{m[1]} {m[2]}" if "**" not in m[2] else m[0], md)
     md = _HEADING_TRAIL.sub(r"\1", md)
     md = fix_numbered_lists(md)
     md = "\n".join(line.rstrip() for line in md.splitlines())
@@ -35,12 +38,29 @@ def postprocess(md: str) -> str:
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+\S")
 
 
+def _code_lines(lines: Sequence[str]) -> set[int]:
+    """Indices of lines inside (or delimiting) fenced code blocks."""
+    inside: set[int] = set()
+    fence = ""
+    for i, line in enumerate(lines):
+        match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence:
+            inside.add(i)
+            if match and match.group(1).startswith(fence):
+                fence = ""
+        elif match:
+            fence = match.group(1)
+            inside.add(i)
+    return inside
+
+
 def _space_headings(md: str) -> str:
     """Ensure a blank line before and after every ATX heading."""
     out: list[str] = []
     lines = md.splitlines()
+    code = _code_lines(lines)
     for i, line in enumerate(lines):
-        if re.match(r"^#{1,6}\s", line):
+        if i not in code and re.match(r"^#{1,6}\s", line):
             if out and out[-1].strip():
                 out.append("")
             out.append(line)
@@ -103,35 +123,171 @@ def count_tables(md: str) -> int:
 
 def heading_lines(md: str) -> list[tuple[int, str]]:
     out = []
-    for line in md.splitlines():
+    lines = md.splitlines()
+    code = _code_lines(lines)
+    for i, line in enumerate(lines):
         m = re.match(r"^(#{1,6})\s+(.*)$", line)
-        if m:
+        if m and i not in code:
             out.append((len(m.group(1)), m.group(2).strip()))
     return out
 
 
-def restore_links(md: str, anchors: Sequence[tuple[str, str]]) -> tuple[str, list[str], list[str]]:
-    """Re-attach URI links lost by the engine.
+_LINK = re.compile(r"(?<!!)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)")
+_BARE_URI = re.compile(r"[a-z][a-z0-9+.\-]*:[^\s<>\[\]|]+", re.I)
 
-    Returns ``(markdown, restored_uris, unresolved_uris)``. A link is restored
-    only when its exact anchor text (taken from the PDF) is found in the page
-    Markdown and is not already part of a link; nothing is invented.
+
+def canonical_uri(uri: str) -> str:
+    """Percent-decoded form, so ``Foo_(bar)`` and ``Foo_%28bar%29`` compare equal."""
+    return unquote(uri).strip()
+
+
+def link_targets(md: str) -> set[str]:
+    """Canonical targets of all Markdown links plus URIs that are visible as plain text."""
+    targets = {canonical_uri(m.group(2)) for m in _LINK.finditer(md)}
+    bare = _LINK.sub(lambda m: m.group(1), md)
+    for match in _BARE_URI.finditer(bare):
+        targets |= {canonical_uri(match.group()), canonical_uri(match.group().rstrip(".,;:!?)*_"))}
+    return targets
+
+
+def _merge_split_anchors(
+    anchors: Sequence[Sequence[Any]],
+) -> list[tuple[str, str, tuple[str, ...]]]:
+    """Join neighbouring anchors with one target: a link wrapped over several lines."""
+    merged: list[tuple[str, str, tuple[str, ...]]] = []
+    for uri, text, *rest in anchors:
+        before = tuple(rest[0]) if rest else ()
+        if merged and merged[-1][0] == uri and text and merged[-1][1]:
+            tail = words(merged[-1][1])[-4:]
+            if before and list(before)[-len(tail) :] == tail:
+                merged[-1] = (uri, f"{merged[-1][1]} {text}", merged[-1][2])
+                continue
+        merged.append((uri, text, before))
+    return merged
+
+
+def _find_anchor(md: str, text: str, before: tuple[str, ...]) -> tuple[int, int] | None:
+    """Locate an anchor as whole words, outside links, comments and code.
+
+    When the text occurs more than once, the occurrence whose preceding words
+    match those in the PDF wins.
     """
+    protected = [m.span() for m in re.finditer(r"<!--.*?-->|^```.*?^```", md, re.M | re.S)]
+    protected += [m.span() for m in _LINK.finditer(md)]
+    pattern = r"\s+".join(re.escape(part) for part in text.split())
+    pattern = (r"(?<!\w)" if text[0].isalnum() else "") + pattern
+    pattern += r"(?!\w)" if text[-1].isalnum() else ""
+    best: tuple[int, int] | None = None
+    best_score = -1
+    for match in re.finditer(pattern, md):
+        if any(a < match.end() and match.start() < b for a, b in protected):
+            continue
+        preceding = words(strip_markdown(md[max(0, match.start() - 400) : match.start()]))
+        score = 0
+        for left, right in zip(reversed(before), reversed(preceding), strict=False):
+            if left != right:
+                break
+            score += 1
+        if score > best_score:
+            best, best_score = match.span(), score
+    return best
+
+
+def restore_links(md: str, anchors: Sequence[Sequence[Any]]) -> tuple[str, list[str], list[str]]:
+    """Make the page's URI links match the PDF.
+
+    ``anchors`` holds ``(uri, anchor text[, preceding words])`` taken from the PDF.
+    Links the engine put on the wrong text (it may link a whole paragraph to its
+    first target) are unwrapped first. Every missing link is then attached to its
+    exact anchor text; nothing is invented.
+
+    Returns ``(markdown, restored_uris, unresolved_uris)``.
+    """
+    merged = _merge_split_anchors(anchors)
+    expected: dict[str, set[str]] = {}
+    for uri, text, _ in merged:
+        expected.setdefault(canonical_uri(uri), set()).add(" ".join(words(text)))
+    kept: Counter[tuple[str, str]] = Counter()
+
+    def unwrap(match: re.Match[str]) -> str:
+        texts = expected.get(canonical_uri(match.group(2)))
+        label = " ".join(words(strip_markdown(match.group(1))))
+        if texts is None or not any(texts):
+            return match.group()
+        if label in texts:
+            kept[canonical_uri(match.group(2)), label] += 1
+            return match.group()
+        return match.group(1)
+
+    md = _LINK.sub(unwrap, md)
     restored: list[str] = []
     unresolved: list[str] = []
-    for uri, anchor in anchors:
-        if uri in md:
+    for uri, text, before in merged:
+        key = (canonical_uri(uri), " ".join(words(text)))
+        if kept[key]:
+            kept[key] -= 1
             continue
-        if anchor and len(anchor) >= 2:
-            pattern = re.compile(r"(?<!\[)" + re.escape(anchor) + r"(?!\]\()")
-            replacement = f"[{anchor}]({uri})"
-            new_md, n = pattern.subn(replacement.replace("\\", "\\\\"), md, count=1)
-            if n:
-                md = new_md
-                restored.append(uri)
-                continue
-        unresolved.append(uri)
+        if text == uri and canonical_uri(uri) in link_targets(md):
+            continue  # a visible URL is already a link in Markdown viewers
+        span = _find_anchor(md, text, before) if len(text) >= 2 else None
+        if span is not None:
+            target = uri.replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+            md = f"{md[: span[0]]}[{md[span[0] : span[1]]}]({target}){md[span[1] :]}"
+            restored.append(uri)
+        elif canonical_uri(uri) not in link_targets(md):
+            unresolved.append(uri)
     return md, restored, unresolved
+
+
+# ---- table rows ------------------------------------------------------------------
+
+
+def _row_cells(line: str) -> list[str]:
+    return re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|"))
+
+
+def malformed_table_rows(md: str) -> list[tuple[int, str]]:
+    """``(line index, line)`` of table rows with more cells than their header."""
+    out: list[tuple[int, str]] = []
+    width = 0
+    lines = md.splitlines()
+    for i, line in enumerate(lines):
+        if not line.lstrip().startswith("|"):
+            width = 0
+        elif _TABLE_SEPARATOR.match(line):
+            width = len(_row_cells(line))
+        elif width and len(_row_cells(line)) > width:
+            out.append((i, line))
+    return out
+
+
+def repair_table_rows(md: str, tables: Sequence[Sequence[Sequence[str | None]]]) -> str:
+    """Escape literal ``|`` in cells that split a row into too many cells.
+
+    A row is replaced only when the independent parser returned a row with the
+    same text and the right number of cells.
+    """
+    bad = malformed_table_rows(md)
+    if not bad:
+        return md
+
+    def key(text: str) -> str:
+        text = strip_markdown(re.sub(r"<br\s*/?>", " ", text))
+        return "".join(normalise(text).replace("|", "").replace("\\", "").split())
+
+    known = {
+        key("".join(c or "" for c in row)): row
+        for table in tables
+        for row in table
+        if any("|" in (c or "") for c in row)
+    }
+    lines = md.splitlines()
+    for index, line in bad:
+        row = known.get(key(line))
+        if row is not None:
+            cells = [" ".join((c or "").split()).replace("|", "\\|") for c in row]
+            lines[index] = "|" + "|".join(cells) + "|"
+    return "\n".join(lines)
 
 
 def table_to_markdown(rows: Sequence[Sequence[str | None]]) -> str:
@@ -183,7 +339,27 @@ def assemble(pages: Sequence[tuple[int, str]], *, page_markers: bool) -> str:
     return "\n\n".join(parts).strip() + "\n"
 
 
+MAX_TITLE_LENGTH = 300
+_PLACEHOLDER_TITLES = {"(anonymous)", "anonymous", "untitled", "(untitled)", "unspecified"}
+
+
+def clean_title(title: str | None) -> str | None:
+    """One-line title of sane length, or ``None`` for empty and placeholder titles."""
+    flat = " ".join(_single_line(title or "").split())
+    if flat.casefold() in _PLACEHOLDER_TITLES:
+        return None
+    if len(flat) > MAX_TITLE_LENGTH:
+        flat = flat[: MAX_TITLE_LENGTH - 1].rstrip() + "…"
+    return flat or None
+
+
+def _single_line(value: str) -> str:
+    """Replace control characters and line separators, which are invalid in YAML strings."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", value)
+
+
 def _yaml_str(value: str) -> str:
+    value = _single_line(value)
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
@@ -203,7 +379,7 @@ def render_converted_document(
     """Wrap the converted body with provenance front matter."""
     fm = [
         "---",
-        f"title: {_yaml_str(title or source_name.removesuffix('.pdf'))}",
+        f"title: {_yaml_str(title or re.sub(r'(?i)[.]pdf$', '', source_name))}",
         f"source_file: {_yaml_str(source_name)}",
     ]
     if drive_file_id:

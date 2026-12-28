@@ -54,7 +54,12 @@ def is_transient(exc: BaseException) -> bool:
             return any(r in reason for r in RATE_LIMIT_REASONS)
         return False
     # httplib2 raises ServerNotFoundError / generic OSError subclasses on outages.
-    return type(exc).__name__ in {"ServerNotFoundError", "RemoteDisconnected", "IncompleteRead"}
+    return type(exc).__name__ in {
+        "ServerNotFoundError",
+        "RemoteDisconnected",
+        "IncompleteRead",
+        "TransportError",  # google-auth: network failure while refreshing the token
+    }
 
 
 def retry_call[T](

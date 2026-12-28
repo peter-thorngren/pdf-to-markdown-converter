@@ -136,7 +136,7 @@ class BatchProcessor:
         started = time.perf_counter()
         try:
             plan = plan_pair(self.layout, stem, source.source_id, overwrite=self.options.overwrite)
-        except OutputError as exc:
+        except (OutputError, OSError) as exc:
             return self._failed(source, FailureStage.WRITE, str(exc), started)
 
         if self.options.dry_run:
@@ -166,6 +166,10 @@ class BatchProcessor:
             with self.fetcher.fetch(source) as pdf_path:
                 return self._convert_and_write(source, pdf_path, plan, started)
         except DriveError as exc:
+            if plan.replaces_existing and plan.converted_path.exists():
+                # Nothing new was produced, so the earlier pair is still the best output.
+                error = f"{exc} (the existing output files were kept)"
+                return self._failed(source, FailureStage.DOWNLOAD, error, started)
             return self._failure_with_report(source, plan, FailureStage.DOWNLOAD, exc, started)
         except OutputError as exc:
             return self._failed(source, FailureStage.WRITE, str(exc), started)

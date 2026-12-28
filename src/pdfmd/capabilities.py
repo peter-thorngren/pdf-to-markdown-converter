@@ -103,11 +103,6 @@ def list_capabilities(settings: Settings) -> list[Capability]:
             detail="downloads deleted after verified output (unless --keep-pdfs)",
         ),
         Capability(
-            name="Upload to Google Drive",
-            available=False,
-            detail="intentionally not implemented: Drive is input-only",
-        ),
-        Capability(
             name="External/cloud OCR or AI processing",
             available=False,
             detail="intentionally not implemented: all processing is local",

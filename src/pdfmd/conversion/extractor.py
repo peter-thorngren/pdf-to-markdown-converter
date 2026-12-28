@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pymupdf
 
@@ -46,13 +46,41 @@ class LineInfo:
     block_line_count: int
 
 
+class LinkAnchor(NamedTuple):
+    """A hyperlink of the PDF: target, visible text and the words just before it."""
+
+    uri: str
+    text: str
+    before: tuple[str, ...] = ()
+
+
+def _link_anchors(page: Any) -> list[LinkAnchor]:
+    anchors: list[LinkAnchor] = []
+    page_words: list[Any] | None = None
+    for link in page.get_links():
+        if link.get("kind") != pymupdf.LINK_URI or not link.get("uri"):
+            continue
+        rect = link.get("from")
+        text = " ".join(page.get_textbox(rect).split()).strip(" .,;:!?") if rect else ""
+        before: tuple[str, ...] = ()
+        if text:
+            if page_words is None:
+                page_words = page.get_text("words")
+            for i, w in enumerate(page_words):
+                if pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) in rect:
+                    before = tuple(words(" ".join(p[4] for p in page_words[max(0, i - 4) : i])))
+                    break
+        anchors.append(LinkAnchor(link["uri"], text, before))
+    return anchors
+
+
 @dataclass
 class ExaminationResult:
     analyses: list[PageAnalysis]
     body_font_size: float
     heading_candidates: dict[int, list[str]] = field(default_factory=dict)
     footnote_candidates: dict[int, list[str]] = field(default_factory=dict)
-    link_anchors: dict[int, list[tuple[str, str]]] = field(default_factory=dict)
+    link_anchors: dict[int, list[LinkAnchor]] = field(default_factory=dict)
     column_blocks: dict[int, list[tuple[int, str]]] = field(default_factory=dict)
     title: str | None = None
 
@@ -119,7 +147,7 @@ def examine_document(doc: Any) -> ExaminationResult:
     analyses: list[PageAnalysis] = []
     page_lines: dict[int, list[LineInfo]] = {}
     size_weights: Counter[float] = Counter()
-    link_anchors: dict[int, list[tuple[str, str]]] = {}
+    link_anchors: dict[int, list[LinkAnchor]] = {}
     column_blocks: dict[int, list[tuple[int, str]]] = {}
 
     for index, page in enumerate(doc):
@@ -131,12 +159,7 @@ def examine_document(doc: Any) -> ExaminationResult:
             drawing_count = len(page.get_drawings())
         except Exception:  # pragma: no cover - defensive, malformed content streams
             drawing_count = 0
-        anchors: list[tuple[str, str]] = []
-        for link in page.get_links():
-            if link.get("kind") == pymupdf.LINK_URI and link.get("uri"):
-                anchor = page.get_textbox(link["from"]) if link.get("from") else ""
-                anchor = " ".join(anchor.split()).strip(" .,;:!?")
-                anchors.append((link["uri"], anchor))
+        anchors = _link_anchors(page)
         link_anchors[number] = anchors
         fonts = sorted({f[3] for f in page.get_fonts()})
         blocks = [b for b in page.get_text("blocks") if b[6] == 0]
@@ -158,10 +181,11 @@ def examine_document(doc: Any) -> ExaminationResult:
                 image_count=image_count,
                 image_coverage=round(coverage, 3),
                 drawing_count=drawing_count,
-                link_uris=[u for u, _ in anchors],
+                link_uris=[a.uri for a in anchors],
                 is_scanned=is_scanned,
                 is_empty=not text.strip() and image_count == 0 and drawing_count == 0,
                 column_count=columns,
+                rotation=page.rotation,
                 has_math_fonts=any(MATH_FONT_RE.search(f) for f in fonts),
                 fonts=fonts,
             )

@@ -17,7 +17,14 @@ from pdfmd.conversion.extractor import (
     SecondaryExtractor,
     column_order_score,
 )
-from pdfmd.conversion.markdown import count_tables, heading_lines, table_to_markdown
+from pdfmd.conversion.markdown import (
+    canonical_uri,
+    count_tables,
+    heading_lines,
+    link_targets,
+    malformed_table_rows,
+    table_to_markdown,
+)
 from pdfmd.models import (
     ExtractionMethod,
     Issue,
@@ -88,7 +95,20 @@ def detect_missing_text(ctx: DetectionContext, n: int) -> list[Issue]:
         return []
     cov = p.word_coverage
     if cov >= COVERAGE_WARNING:
-        return []
+        if p.method not in (ExtractionMethod.SECONDARY, ExtractionMethod.TEXT_LAYER):
+            return []
+        return [
+            _issue(
+                IssueCategory.MISSING_TEXT,
+                Severity.WARNING,
+                n,
+                "The primary engine lost text on this page. It was recovered with "
+                f"{p.method.value} as plain paragraphs: headings, lists and tables are not "
+                "marked up.",
+                recovery=RecoveryStatus.RECOVERED,
+                extra="Restore headings, lists and tables where needed.",
+            )
+        ]
     native = words(a.native_text)
     md_words = set(words(strip_markdown(p.markdown)))
     missing = [w for w in native if w not in md_words]
@@ -230,10 +250,24 @@ def detect_diagrams(ctx: DetectionContext, n: int) -> list[Issue]:
 
 def detect_tables(ctx: DetectionContext, n: int) -> list[Issue]:
     p = ctx.pages[n]
+    issues: list[Issue] = []
+    bad_rows = malformed_table_rows(p.markdown)
+    if bad_rows:
+        issues.append(
+            _issue(
+                IssueCategory.LOST_TABLE_STRUCTURE,
+                Severity.WARNING,
+                n,
+                f"{len(bad_rows)} table row(s) have more cells than the table header, probably "
+                "because a cell contains a '|' character. The extra cells are not displayed.",
+                converted_excerpt=excerpt(bad_rows[0][1]),
+                recovery=RecoveryStatus.FAILED,
+                extra="Write a literal '|' inside a cell as '\\|'.",
+            )
+        )
     tables = ctx.secondary.page_tables(n)
     if not tables:
-        return []
-    issues: list[Issue] = []
+        return issues
     md_tables = count_tables(p.markdown)
     if len(tables) > md_tables:
         missing = tables[md_tables:] if md_tables else tables
@@ -413,7 +447,7 @@ def detect_links(ctx: DetectionContext, n: int) -> list[Issue]:
                 IssueCategory.MISSING_LINKS,
                 Severity.INFO,
                 n,
-                f"{len(restored)} hyperlink(s) dropped by the primary engine were re-attached "
+                f"{len(restored)} hyperlink(s) dropped or misplaced by the primary engine were re-attached "
                 "to their anchor text.",
                 converted_excerpt=excerpt(", ".join(restored)),
                 recovery=RecoveryStatus.RECOVERED,
@@ -421,9 +455,10 @@ def detect_links(ctx: DetectionContext, n: int) -> list[Issue]:
                 extra="No action needed unless the anchor text is ambiguous.",
             )
         )
-    missing = [u for u in dict.fromkeys(a.link_uris) if u not in p.markdown]
+    present = link_targets(p.markdown)
+    missing = [u for u in dict.fromkeys(a.link_uris) if canonical_uri(u) not in present]
     if missing:
-        anchors = dict(ctx.exam.link_anchors.get(n, []))
+        anchors = {link[0]: link[1] for link in ctx.exam.link_anchors.get(n, [])}
         detail = "; ".join(f"{anchors.get(u) or '(no anchor text)'} -> {u}" for u in missing[:10])
         issues.append(
             _issue(

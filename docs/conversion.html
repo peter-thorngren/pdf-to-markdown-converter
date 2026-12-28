@@ -94,7 +94,10 @@ HTML comment that names the method, so it is distinguishable from native extract
 
 <h2>Recovery rules</h2>
 <ul>
-<li>If fewer than 90% of a page's text-layer words appear in the Markdown, pdfplumber text is tried and used only if it covers clearly more.</li>
+<li>If fewer than 90% of a page's text-layer words appear in the Markdown, pdfplumber text is tried and used only if it covers clearly more. On rotated pages the PDF's own text layer is used instead, because
+pdfplumber scrambles sideways text. Either way the report lists the page as recovered without structure.</li>
+<li>Links that the primary engine attached to the wrong text are moved to their exact anchor text.</li>
+<li>Table rows split by a literal <code>|</code> are escaped when pdfplumber confirms the cell contents.</li>
 <li>If column blocks are out of order, the page is re-extracted in column mode and used only if order improves without losing text.</li>
 <li>If the primary engine crashes, all pages fall back to pdfplumber and the failure is reported.</li>
 <li>Tables found by pdfplumber but missing in the Markdown are <em>not</em> inserted automatically (to avoid duplicating text);

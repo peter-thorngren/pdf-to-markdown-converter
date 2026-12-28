@@ -59,7 +59,7 @@ def build_service(credentials: Any) -> Any:
 def translate_http_error(exc: BaseException, context: str) -> DriveError:
     status = http_status_of(exc)
     reason = error_reason_of(exc) or ""
-    if status == 401:
+    if status == 401 or type(exc).__name__ == "RefreshError":
         return AuthenticationError(
             f"Google Drive rejected the credentials ({context}). Run 'pdfmd auth login'."
         )

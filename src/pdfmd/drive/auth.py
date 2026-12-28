@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from pdfmd.config import DRIVE_SCOPES, Settings
-from pdfmd.utils.errors import AuthenticationError, ConfigurationError
+from pdfmd.utils.errors import AuthenticationError, ConfigurationError, DriveUnavailableError
 from pdfmd.utils.logging import get_logger
 from pdfmd.utils.retry import retry_call
 
@@ -68,7 +68,7 @@ def save_token(creds: Any, token_file: Path) -> None:
 
 def load_credentials(settings: Settings, *, refresh: bool = True) -> Any:
     """Return valid credentials or raise :class:`AuthenticationError`."""
-    from google.auth.exceptions import RefreshError
+    from google.auth.exceptions import RefreshError, TransportError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
@@ -81,7 +81,7 @@ def load_credentials(settings: Settings, *, refresh: bool = True) -> Any:
         creds = Credentials.from_authorized_user_info(info, scopes=list(DRIVE_SCOPES))
     except AuthenticationError:
         raise
-    except (ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise AuthenticationError(
             f"Stored token is invalid ({exc}). Run 'pdfmd auth login'."
         ) from exc
@@ -98,6 +98,11 @@ def load_credentials(settings: Settings, *, refresh: bool = True) -> Any:
         except RefreshError as exc:
             raise AuthenticationError(
                 "Google Drive authorization has expired or was revoked. Run 'pdfmd auth login'."
+            ) from exc
+        except (TransportError, OSError) as exc:
+            raise DriveUnavailableError(
+                f"Could not reach Google to refresh the sign-in ({type(exc).__name__}). "
+                "Check your network connection and try again."
             ) from exc
         save_token(creds, token_file)
         return creds
@@ -118,12 +123,18 @@ def login(settings: Settings, *, open_browser: bool = True, port: int = 0) -> An
         flow = InstalledAppFlow.from_client_secrets_file(str(secrets), scopes=list(DRIVE_SCOPES))
     except (ValueError, KeyError) as exc:
         raise ConfigurationError(f"Invalid OAuth client file {secrets}: {exc}") from exc
-    creds = flow.run_local_server(
-        port=port,
-        open_browser=open_browser,
-        authorization_prompt_message="Open this URL to authorise read/write Drive access: {url}",
-        success_message="pdfmd is authorised (read/write). You can close this window.",
-    )
+    try:
+        creds = flow.run_local_server(
+            port=port,
+            open_browser=open_browser,
+            authorization_prompt_message="Open this URL to authorise read/write Drive access: {url}",
+            success_message="pdfmd is authorised (read/write). You can close this window.",
+        )
+    except Exception as exc:  # consent denied, port in use, network down, scope changed...
+        raise AuthenticationError(
+            f"Google sign-in did not complete ({type(exc).__name__}: {exc}). "
+            "Run 'pdfmd auth login' again."
+        ) from exc
     _check_scopes(list(creds.scopes or DRIVE_SCOPES))
     save_token(creds, settings.token_file)
     log.info("Saved read/write Google Drive token to %s", settings.token_file)
@@ -157,6 +168,9 @@ def auth_status(settings: Settings) -> AuthStatus:
         info = json.loads(settings.token_file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         status.message = f"Token file unreadable: {exc}"
+        return status
+    if not isinstance(info, dict):
+        status.message = "Token file unreadable: not a JSON object"
         return status
     status.scopes = list(info.get("scopes") or [])
     status.scopes_valid = set(status.scopes) == set(DRIVE_SCOPES) if status.scopes else None

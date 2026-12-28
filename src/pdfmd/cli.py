@@ -13,6 +13,7 @@ Exit codes:
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import time
@@ -52,6 +53,7 @@ from pdfmd.utils.errors import (
     ConfigurationError,
     DriveError,
     OutputError,
+    OutputPermissionError,
     PdfmdError,
 )
 from pdfmd.utils.logging import configure_logging
@@ -108,13 +110,16 @@ def _settings(verbose: bool = False, **overrides: Any) -> Settings:
         log_file = (
             OutputLayout.build(settings.output_dir, logs=settings.logs_subdir).logs / "pdfmd.log"
         )
-    configure_logging(level, console=err_console, log_file=log_file)
+    try:
+        configure_logging(level, console=err_console, log_file=log_file)
+    except OSError as exc:
+        raise OutputPermissionError(f"Cannot write log file {log_file}: {exc}") from exc
     return settings
 
 
 def _fail(message: str, code: int, as_json: bool = False) -> NoReturn:
     if as_json:
-        console.print_json(json.dumps({"error": message, "exit_code": code}))
+        _print_json(json.dumps({"error": message, "exit_code": code}))
     else:
         err_console.print(f"[bold red]Error:[/] {escape(message)}")
     raise typer.Exit(code)
@@ -169,7 +174,7 @@ def version(json_out: JsonOpt = False) -> None:
         "pymupdf4llm": pymupdf4llm.__version__,
     }
     if json_out:
-        console.print_json(json.dumps(info))
+        _print_json(json.dumps(info))
     else:
         console.print(
             f"pdfmd {__version__} (Python {info['python']}, PyMuPDF {info['pymupdf']}, "
@@ -210,7 +215,7 @@ def _run_batch(
     )
     if not json_out:
         console.print(f"[bold]Files discovered:[/] {len(sources)}")
-        console.print(f"[bold]Local output directory:[/] {layout.root}")
+        console.print(f"[bold]Local output directory:[/] {escape(str(layout.root))}")
         if uploader is not None:
             console.print(
                 f"[bold]Drive upload:[/] into the '{escape(settings.drive_output_folder)}' "
@@ -262,7 +267,7 @@ def _run_batch(
     if json_out:
         data = summary_to_dict(summary)
         data["elapsed_seconds"] = round(elapsed, 2)
-        console.print_json(json.dumps(data, default=str))
+        _print_json(json.dumps(data, default=str))
     else:
         _print_summary(summary, elapsed)
     return summary
@@ -341,9 +346,9 @@ def _print_summary(summary: BatchSummary, elapsed: float) -> None:
             f"[bold]Drive upload:[/] {summary.uploaded} document(s) uploaded"
             + (f" · [red]{summary.upload_failed} failed[/]" if summary.upload_failed else "")
         )
-    console.print(f"[bold]Output:[/] {summary.output_dir}")
+    console.print(f"[bold]Output:[/] {escape(str(summary.output_dir))}")
     if summary.manifest_path:
-        console.print(f"[dim]Manifest: {summary.manifest_path}[/]")
+        console.print(f"[dim]Manifest: {escape(str(summary.manifest_path))}[/]")
 
 
 def _local_sources(path: Path, recursive: bool) -> list[SourceDocument]:
@@ -453,7 +458,7 @@ def convert(
         sources = client.list_pdfs(folder_id, recursive=settings.recursive)
         if not sources:
             if json_out:
-                console.print_json(json.dumps({"discovered": 0, "results": []}))
+                _print_json(json.dumps({"discovered": 0, "results": []}))
             else:
                 console.print("[yellow]The folder contains no PDF files.[/]")
             raise typer.Exit(EXIT_OK)
@@ -498,7 +503,7 @@ def health(
         _fail(str(exc), _exit_code_for_error(exc), json_out)
     report = run_health(settings, network=network)
     if json_out:
-        console.print_json(
+        _print_json(
             json.dumps(
                 {
                     "healthy": report.healthy,
@@ -534,7 +539,7 @@ def capabilities(json_out: JsonOpt = False) -> None:
         _fail(str(exc), _exit_code_for_error(exc), json_out)
     caps = list_capabilities(settings)
     if json_out:
-        console.print_json(json.dumps([c.model_dump() for c in caps]))
+        _print_json(json.dumps([c.model_dump() for c in caps]))
         return
     table = Table(title="pdfmd capabilities")
     for col in ("Capability", "Available", "Detail"):
@@ -558,7 +563,7 @@ def self_test(
     configure_logging("WARNING", console=err_console)
     result = run_selftest(keep=keep, ocr=bool(ocr))
     if json_out:
-        console.print_json(
+        _print_json(
             json.dumps(
                 {
                     "passed": result.passed,
@@ -576,7 +581,7 @@ def self_test(
         n_pass = sum(c.passed for c in result.checks)
         console.print(f"\n{n_pass}/{len(result.checks)} checks passed.")
         if result.output_dir:
-            console.print(f"Test output kept at {result.output_dir}")
+            console.print(f"Test output kept at {escape(result.output_dir)}")
     raise typer.Exit(EXIT_OK if result.passed else EXIT_DOCS_FAILED)
 
 
@@ -589,7 +594,7 @@ def config_show(json_out: JsonOpt = False) -> None:
         _fail(str(exc), _exit_code_for_error(exc), json_out)
     data = settings.public_dict()
     if json_out:
-        console.print_json(json.dumps(data, default=str))
+        _print_json(json.dumps(data, default=str))
         return
     table = Table(title="pdfmd configuration (no secrets shown)")
     table.add_column("Setting")
@@ -631,14 +636,14 @@ def auth_status_cmd(json_out: JsonOpt = False) -> None:
         _fail(str(exc), _exit_code_for_error(exc), json_out)
     st = auth_status(settings)
     if json_out:
-        console.print_json(st.model_dump_json())
+        _print_json(st.model_dump_json())
     else:
         console.print(
-            f"OAuth client file: {st.credentials_file} "
+            f"OAuth client file: {escape(st.credentials_file)} "
             f"({'present' if st.credentials_present else 'missing'})"
         )
         console.print(
-            f"Token file: {st.token_file} ({'present' if st.token_present else 'missing'})"
+            f"Token file: {escape(st.token_file)} ({'present' if st.token_present else 'missing'})"
         )
         if st.scopes:
             console.print(f"Scopes: {', '.join(st.scopes)}")
@@ -651,11 +656,32 @@ def auth_logout() -> None:
     """Delete the locally cached token (nothing in Google Drive is changed)."""
     from pdfmd.drive.auth import logout
 
-    settings = _settings()
+    try:
+        settings = _settings()
+    except PdfmdError as exc:
+        _fail(str(exc), _exit_code_for_error(exc))
     console.print("Local token removed." if logout(settings) else "No local token found.")
 
 
+def _make_streams_safe() -> None:
+    """Never crash on characters the terminal encoding lacks.
+
+    On Windows, redirected output uses a legacy code page (e.g. cp1252) that has
+    no check marks and few non-Latin letters; such characters print as ``?``.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
+def _print_json(text: str) -> None:
+    """Print JSON as pure ASCII unless the stream is UTF-8, so it always stays valid."""
+    utf8 = (console.encoding or "").lower().replace("-", "").startswith("utf8")
+    console.print_json(text, ensure_ascii=not utf8)
+
+
 def main() -> None:
+    _make_streams_safe()
     try:
         app()
     except KeyboardInterrupt:  # pragma: no cover
