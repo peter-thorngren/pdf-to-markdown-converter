@@ -258,7 +258,7 @@ def detect_tables(ctx: DetectionContext, n: int) -> list[Issue]:
                 IssueCategory.LOST_TABLE_STRUCTURE,
                 Severity.WARNING,
                 n,
-                f"{len(bad_rows)} table row(s) have more cells than the table header, probably "
+                f"{len(bad_rows)} table row(s) have more cells than the table has columns, probably "
                 "because a cell contains a '|' character. The extra cells are not displayed.",
                 converted_excerpt=excerpt(bad_rows[0][1]),
                 recovery=RecoveryStatus.FAILED,

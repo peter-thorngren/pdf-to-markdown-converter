@@ -136,9 +136,14 @@ _LINK = re.compile(r"(?<!!)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(((?:[^()\s]|\([^()\s
 _BARE_URI = re.compile(r"[a-z][a-z0-9+.\-]*:[^\s<>\[\]|]+", re.I)
 
 
+# Encoded reserved characters: "a%2Fb" and "a/b" are different addresses.
+_RESERVED_ESCAPE = re.compile(r"(%(?:2[1346-7A-CF]|25|3[ABDF]|40|5[BD]))", re.I)
+
+
 def canonical_uri(uri: str) -> str:
-    """Percent-decoded form, so ``Foo_(bar)`` and ``Foo_%28bar%29`` compare equal."""
-    return unquote(uri).strip()
+    """Comparable form: ``Foo_(bar)`` equals ``Foo_%28bar%29``; reserved escapes stay."""
+    parts = _RESERVED_ESCAPE.split(uri.strip())
+    return "".join(p.upper() if i % 2 else unquote(p) for i, p in enumerate(parts))
 
 
 def link_targets(md: str) -> set[str]:
@@ -208,6 +213,12 @@ def restore_links(md: str, anchors: Sequence[Sequence[Any]]) -> tuple[str, list[
     expected: dict[str, set[str]] = {}
     for uri, text, _ in merged:
         expected.setdefault(canonical_uri(uri), set()).add(" ".join(words(text)))
+    # Text such as "here" that belongs to several targets is always placed by context.
+    owners: dict[str, set[str]] = {}
+    for target, labels in expected.items():
+        for label in labels:
+            owners.setdefault(label, set()).add(target)
+    original = md
     kept: Counter[tuple[str, str]] = Counter()
 
     def unwrap(match: re.Match[str]) -> str:
@@ -215,7 +226,7 @@ def restore_links(md: str, anchors: Sequence[Sequence[Any]]) -> tuple[str, list[
         label = " ".join(words(strip_markdown(match.group(1))))
         if texts is None or not any(texts):
             return match.group()
-        if label in texts:
+        if label in texts and len(owners[label]) == 1:
             kept[canonical_uri(match.group(2)), label] += 1
             return match.group()
         return match.group(1)
@@ -238,6 +249,8 @@ def restore_links(md: str, anchors: Sequence[Sequence[Any]]) -> tuple[str, list[
             restored.append(uri)
         elif canonical_uri(uri) not in link_targets(md):
             unresolved.append(uri)
+    if md == original:
+        restored = []  # the engine's links were right already
     return md, restored, unresolved
 
 
@@ -248,9 +261,9 @@ def _row_cells(line: str) -> list[str]:
     return re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|"))
 
 
-def malformed_table_rows(md: str) -> list[tuple[int, str]]:
-    """``(line index, line)`` of table rows with more cells than their header."""
-    out: list[tuple[int, str]] = []
+def malformed_table_rows(md: str) -> list[tuple[int, str, int]]:
+    """``(line index, line, table width)`` of rows with more cells than the separator row."""
+    out: list[tuple[int, str, int]] = []
     width = 0
     lines = md.splitlines()
     for i, line in enumerate(lines):
@@ -258,8 +271,11 @@ def malformed_table_rows(md: str) -> list[tuple[int, str]]:
             width = 0
         elif _TABLE_SEPARATOR.match(line):
             width = len(_row_cells(line))
+            header = lines[i - 1] if i else ""
+            if header.lstrip().startswith("|") and len(_row_cells(header)) > width:
+                out.append((i - 1, header, width))
         elif width and len(_row_cells(line)) > width:
-            out.append((i, line))
+            out.append((i, line, width))
     return out
 
 
@@ -267,7 +283,8 @@ def repair_table_rows(md: str, tables: Sequence[Sequence[Sequence[str | None]]])
     """Escape literal ``|`` in cells that split a row into too many cells.
 
     A row is replaced only when the independent parser returned a row with the
-    same text and the right number of cells.
+    same text and the right number of cells, and only
+    if that row is unambiguous.
     """
     bad = malformed_table_rows(md)
     if not bad:
@@ -277,18 +294,18 @@ def repair_table_rows(md: str, tables: Sequence[Sequence[Sequence[str | None]]])
         text = strip_markdown(re.sub(r"<br\s*/?>", " ", text))
         return "".join(normalise(text).replace("|", "").replace("\\", "").split())
 
-    known = {
-        key("".join(c or "" for c in row)): row
-        for table in tables
-        for row in table
-        if any("|" in (c or "") for c in row)
-    }
+    known: dict[tuple[str, int], set[tuple[str, ...]]] = {}
+    for table in tables:
+        for row in table:
+            cells = tuple(" ".join((c or "").split()) for c in row)
+            if any("|" in c for c in cells):
+                known.setdefault((key("".join(cells)), len(cells)), set()).add(cells)
     lines = md.splitlines()
-    for index, line in bad:
-        row = known.get(key(line))
-        if row is not None:
-            cells = [" ".join((c or "").split()).replace("|", "\\|") for c in row]
-            lines[index] = "|" + "|".join(cells) + "|"
+    for index, line, width in bad:
+        candidates = known.get((key(line), width), set())
+        if len(candidates) == 1:
+            escaped = [c.replace("|", "\\|") for c in next(iter(candidates))]
+            lines[index] = "|" + "|".join(escaped) + "|"
     return "\n".join(lines)
 
 

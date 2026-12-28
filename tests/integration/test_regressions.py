@@ -133,6 +133,25 @@ def test_link_whose_url_is_a_prefix_of_another_is_reported_missing() -> None:
     assert unresolved == ["https://example.com"]
 
 
+def test_swapped_targets_of_repeated_anchor_text_are_corrected() -> None:
+    anchors = [
+        ("https://a.example", "here", ("first",)),
+        ("https://b.example", "here", ("first", "here", "second")),
+    ]
+    right = "First [here](https://a.example). Second [here](https://b.example)."
+    swapped = "First [here](https://b.example). Second [here](https://a.example)."
+    assert md.restore_links(swapped, anchors)[0] == right
+    assert md.restore_links(right, anchors) == (right, [], [])
+
+
+def test_encoded_reserved_characters_are_a_different_address() -> None:
+    assert md.canonical_uri("https://e.example/a%2fb") != md.canonical_uri("https://e.example/a/b")
+    assert md.canonical_uri("https://e.example/a%2fb") == md.canonical_uri(
+        "https://e.example/a%2Fb"
+    )
+    assert md.canonical_uri("https://e.example/%C3%A9_%28x%29") == "https://e.example/é_(x)"
+
+
 def test_links_do_not_break_images_or_table_cells() -> None:
     page = "![docs](a.png)\n\n|A|B|\n|---|---|\n|docs|x|"
     out, restored, _ = md.restore_links(page, [("https://d.example/a|b", "docs")])
@@ -172,7 +191,20 @@ def test_pipe_in_table_cell_is_escaped(tmp_path: Path) -> None:
 def test_unrepairable_table_row_is_left_alone() -> None:
     page = "|A|B|\n|---|---|\n|1|x|y|"
     assert md.repair_table_rows(page, []) == page
-    assert md.malformed_table_rows(page) == [(2, "|1|x|y|")]
+    assert md.malformed_table_rows(page) == [(2, "|1|x|y|", 2)]
+
+
+def test_table_header_with_pipe_is_repaired() -> None:
+    page = "|A|B|Qty|\n|---|---|\n|x|1|"
+    assert md.malformed_table_rows(page) == [(0, "|A|B|Qty|", 2)]
+    fixed = md.repair_table_rows(page, [[["A|B", "Qty"], ["x", "1"]]])
+    assert fixed == "|A\\|B|Qty|\n|---|---|\n|x|1|"
+
+
+def test_ambiguous_table_row_is_not_repaired() -> None:
+    page = "|A|B|\n|---|---|\n|ab|c|d|"
+    assert md.repair_table_rows(page, [[["ab", "c|d"]], [["a", "bc|d"]]]) == page
+    assert md.repair_table_rows(page, [[["ab", "c|d", ""]]]) == page  # other table width
 
 
 def test_sideways_text_on_rotated_page_is_recovered(tmp_path: Path) -> None:
