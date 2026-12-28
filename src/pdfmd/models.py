@@ -71,6 +71,7 @@ class ExtractionMethod(StrEnum):
     PRIMARY = "pymupdf4llm"
     PRIMARY_COLUMNS = "pymupdf4llm (legacy column mode)"
     SECONDARY = "pdfplumber"
+    TEXT_LAYER = "pymupdf text layer"
     OCR = "tesseract-ocr"
     NONE = "none"
 
@@ -104,6 +105,7 @@ class PageAnalysis(BaseModel):
     is_scanned: bool = False
     is_empty: bool = False
     column_count: int = 1
+    rotation: int = 0  # recorded before extraction: PyMuPDF4LLM resets it in memory
     has_math_fonts: bool = False
     fonts: list[str] = Field(default_factory=list)
 

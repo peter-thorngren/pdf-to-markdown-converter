@@ -70,7 +70,7 @@ export PDFMD_OUTPUT_DIR="$HOME/ConvertedPDFs"     # or output_dir in pdfmd.toml<
 <li><code>Annual Report.pdf</code> → <code>Annual_Report/converted/Annual_Report.md</code> and <code>Annual_Report/reports/Annual_Report_conversion_report.md</code>.</li>
 <li>Whitespace becomes <code>_</code>; characters invalid on Windows (<code>&lt;&gt;:"/\|?*</code> and control characters) are replaced;
 <code>..</code> sequences are removed; Windows reserved names (<code>CON</code>, <code>NUL</code>, <code>COM1</code>…) get a leading <code>_</code>;
-stems are limited to 120 characters; Unicode letters are kept.</li>
+stems are limited to 80 characters (and 200 bytes), so paths stay within the Windows limit; Unicode letters are kept.</li>
 <li>Every final path is resolved and checked to be inside the output directory (path-traversal protection).</li>
 </ul>
 
@@ -89,7 +89,7 @@ front-matter field), the new document is written in a suffixed folder and the re
 <h2>Overwrite behaviour</h2>
 <ul>
 <li>By default existing output is never replaced: the document is skipped and reported as such, before anything is downloaded.</li>
-<li><code>--overwrite</code> replaces <em>both</em> files of the pair. If the new run fails, the stale converted file is removed so it
+<li><code>--overwrite</code> replaces <em>both</em> files of the pair. If the conversion fails, the stale converted file is removed (a failed <em>download</em> keeps both earlier files) so it
 cannot be mistaken for current output, and the failure report replaces the old report.</li>
 <li>If only one file of a pair exists (an interrupted earlier run), pdfmd asks for <code>--overwrite</code> to regenerate both.</li>
 <li>Files that pdfmd did not create are never overwritten, even with <code>--overwrite</code>.</li>

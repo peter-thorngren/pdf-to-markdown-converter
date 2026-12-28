@@ -19,8 +19,14 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from pdfmd.utils.text import replace_surrogates
+
 REPORT_SUFFIX = "_conversion_report"
-MAX_STEM_LENGTH = 120
+# The stem appears twice in every output path (folder and file name), so it is kept
+# short enough for the 260-character path limit on Windows. The byte limit keeps
+# "<stem>_<hash>_conversion_report.md" below the 255-byte file name limit on Linux.
+MAX_STEM_LENGTH = 80
+MAX_STEM_BYTES = 200
 _WINDOWS_RESERVED = {
     "CON", "PRN", "AUX", "NUL",
     *(f"COM{i}" for i in range(1, 10)),
@@ -35,7 +41,7 @@ def sanitize_stem(name: str) -> str:
     stem = name
     if stem.lower().endswith(".pdf"):
         stem = stem[:-4]
-    stem = unicodedata.normalize("NFC", stem)
+    stem = unicodedata.normalize("NFC", replace_surrogates(stem))
     stem = _INVALID.sub("_", stem)
     stem = stem.replace("..", "_")
     stem = _SEPARATORS.sub("_", stem).strip(" ._-")
@@ -43,8 +49,9 @@ def sanitize_stem(name: str) -> str:
         stem = "document"
     if stem.split(".")[0].upper() in _WINDOWS_RESERVED:
         stem = f"_{stem}"
-    if len(stem) > MAX_STEM_LENGTH:
-        stem = stem[:MAX_STEM_LENGTH].rstrip(" ._-")
+    if len(stem) > MAX_STEM_LENGTH or len(stem.encode("utf-8")) > MAX_STEM_BYTES:
+        stem = stem[:MAX_STEM_LENGTH].encode("utf-8")[:MAX_STEM_BYTES].decode("utf-8", "ignore")
+        stem = stem.rstrip(" ._-")
     return stem
 
 

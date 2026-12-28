@@ -134,12 +134,17 @@ class DriveFetcher:
     def _dispose(self, path: Path, source: SourceDocument) -> None:
         if not path.exists():
             return
-        if self.retain_dir is not None:
-            self.retain_dir.mkdir(parents=True, exist_ok=True)
-            target = self.retain_dir / (
-                f"{sanitize_stem(source.name)}_{short_hash(source.source_id)}.pdf"
-            )
-            shutil.move(path, target)
-            log.info("Retained downloaded PDF at %s", target)
-        else:
-            path.unlink(missing_ok=True)
+        # The output files are already written at this point: a housekeeping problem
+        # must not turn a finished conversion into a failure.
+        try:
+            if self.retain_dir is not None:
+                self.retain_dir.mkdir(parents=True, exist_ok=True)
+                target = self.retain_dir / (
+                    f"{sanitize_stem(source.name)}_{short_hash(source.source_id)}.pdf"
+                )
+                shutil.move(path, target)
+                log.info("Retained downloaded PDF at %s", target)
+            else:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("Could not retain or remove the download of %s: %s", source.name, exc)

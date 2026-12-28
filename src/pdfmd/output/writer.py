@@ -27,6 +27,7 @@ from pdfmd.output.directories import OutputLayout, check_free_space, check_writa
 from pdfmd.output.naming import converted_filename, disambiguated_stem, report_filename
 from pdfmd.utils.errors import OutputPermissionError, OutputWriteError, UnsafePathError
 from pdfmd.utils.logging import get_logger
+from pdfmd.utils.text import replace_surrogates
 
 log = get_logger("output")
 
@@ -159,6 +160,9 @@ def write_pair(
     if plan.action != "write":
         raise OutputWriteError(f"Plan for {plan.stem} is not writable: {plan.reason}")
 
+    report_md = replace_surrogates(report_md)
+    if converted_md is not None:
+        converted_md = replace_surrogates(converted_md)
     targets: list[tuple[Path, str]] = [(plan.report_path, report_md)]
     if converted_md is not None:
         targets.insert(0, (plan.converted_path, converted_md))

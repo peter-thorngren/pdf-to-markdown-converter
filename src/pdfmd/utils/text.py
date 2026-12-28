@@ -16,6 +16,11 @@ REPLACEMENT_CHAR = "�"
 CID_PATTERN = re.compile(r"\(cid:\d+\)")
 
 
+def replace_surrogates(text: str) -> str:
+    """Replace lone surrogates, which cannot be encoded as UTF-8, with U+FFFD."""
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def normalise(text: str) -> str:
     for lig, rep in LIGATURES.items():
         text = text.replace(lig, rep)

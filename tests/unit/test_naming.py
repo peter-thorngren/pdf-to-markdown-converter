@@ -33,7 +33,9 @@ def test_sanitize_stem(name: str, expected: str) -> None:
 
 
 def test_sanitize_limits_length() -> None:
-    assert len(sanitize_stem("x" * 500 + ".pdf")) == 120
+    assert len(sanitize_stem("x" * 500 + ".pdf")) == 80
+    long_unicode = sanitize_stem("报告" * 100 + ".pdf")
+    assert len(f"{long_unicode}_a1b2c3_conversion_report.md".encode()) <= 255
 
 
 def test_filenames() -> None:

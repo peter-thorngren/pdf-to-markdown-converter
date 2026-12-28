@@ -109,7 +109,7 @@ output/
   stored in the configured `converted_subdir` and `reports_subdir` within that folder.
 * Existing outputs: skipped unless `--overwrite` (decided before download). With
   overwrite, both files are replaced; if the new run produces no converted file, the
-  stale one is removed. Files without our source key (or another source's key) are
+  stale one is removed, except after a failed download, which keeps the earlier pair. Files without our source key (or another source's key) are
   never overwritten; a disambiguated name is used instead.
 
 ## 6. Configuration reference
@@ -141,7 +141,10 @@ from font sizes) → 3. Extract (PyMuPDF4LLM layout mode, `use_ocr=False`) →
 4. Validate (word coverage vs text layer; column order via 8-word unique probes and
 longest increasing subsequence) → 5. Recover (OCR for image-only pages if `--ocr`;
 pdfplumber when coverage < 90% and clearly better; legacy column mode when order is
-wrong and coverage not worse; link re-attachment by exact anchor text) → 6. Report →
+wrong and coverage not worse; the PDF text layer instead of pdfplumber on rotated pages;
+links on the wrong text are unwrapped, then every link is attached to its exact anchor text,
+using the preceding words to pick between repeated anchors; table rows split by a literal `|`
+are escaped when pdfplumber confirms the cells) → 6. Report →
 7. Save → 8. Clean up.
 
 Post-processing (`conversion/markdown.py`): strip bold inside headings, blank lines
@@ -167,7 +170,7 @@ A completed extraction is never automatically "accurate"; reports state the limi
 
 `sanitize_stem`: drop `.pdf`, NFC, replace `<>:"/\|?*` and control chars, remove `..`,
 collapse whitespace/underscores to `_`, trim `._-`, prefix Windows reserved names
-with `_`, max 120 chars, fallback `document`. Collisions within a batch (casefolded)
+with `_`, max 80 chars and 200 bytes (the stem appears twice in each path; Windows limits paths to 260), fallback `document`. Collisions within a batch (casefolded)
 → every member gets its own folder with `_<sha256(source_id)[:6]>` appended.
 `source_id` = `gdrive:<fileId>` or `local:<absolute posix path>`. Front matter stores `pdfmd_source_key`
 = `sha256(source_id)[:16]` (no local paths leak into files).
@@ -253,6 +256,15 @@ documents (`--overwrite`).
   consent, localhost callbacks, client/token file roles, refresh behaviour, Drive use,
   headless login, security, revocation and common authentication diagnostics. The docs
   now distinguish the installed OAuth flow from unsupported service-account/API-key clients.
+* 2026-12-28: Full application test. Fixed: links attached to a whole paragraph or the wrong
+  words (PyMuPDF4LLM 2.3 now emits links itself); `|` inside table cells; `#` comments in code
+  treated as headings; sideways text on rotated pages; long or multi-line PDF titles; long
+  non-Latin file names; blank documents reported as "Passed"; earlier output lost when an
+  `--overwrite` download failed; raw tracebacks for offline token refresh, denied consent and
+  truncated PDFs; crash when output is redirected on Windows; `~` in configured paths;
+  contradictory upload entry in `pdfmd capabilities`. Stem limit reduced from 120 to 80, so
+  documents with longer names get a new output folder when converted again.
+  Regression tests: `tests/integration/test_regressions.py`.
 
 ## 16. Future improvements
 

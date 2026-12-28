@@ -24,6 +24,7 @@ from pdfmd.conversion.extractor import (
 )
 from pdfmd.conversion.ocr import ocr_page, ocr_status
 from pdfmd.models import (
+    Assessment,
     ConversionResult,
     ExtractionMethod,
     OutcomeKind,
@@ -40,6 +41,8 @@ log = get_logger("engine")
 
 OCR_MARKER = "<!-- pdfmd: text below produced by local OCR (Tesseract, mean confidence {conf:.1f}%); verify against the original -->"
 SECONDARY_MARKER = "<!-- pdfmd: text below recovered with secondary extraction (pdfplumber); structure not preserved -->"
+
+TEXT_LAYER_MARKER = "<!-- pdfmd: text below recovered from the PDF text layer (PyMuPDF); structure not preserved -->"
 
 
 @dataclass(frozen=True)
@@ -69,7 +72,12 @@ def open_pdf(path: Path) -> Any:
     if doc.needs_pass:
         doc.close()
         raise ConversionError(f"{path.name} is encrypted and requires a password")
-    if doc.page_count == 0:
+    try:
+        page_count = doc.page_count
+    except Exception as exc:  # damaged page tree, e.g. a truncated file
+        doc.close()
+        raise ConversionError(f"Malformed PDF {path.name}: {exc}") from exc
+    if page_count == 0:
         doc.close()
         raise ConversionError(f"{path.name} contains no pages")
     return doc
@@ -89,6 +97,12 @@ def convert_pdf(
     finally:
         secondary.close()
         doc.close()
+
+
+def _text_layer(page: Any) -> str:
+    """The page's own text, one paragraph per text block, in content order."""
+    blocks = [b[4] for b in page.get_text("blocks") if b[6] == 0]
+    return "\n\n".join(b.strip() for b in blocks if b.strip())
 
 
 def _convert(
@@ -147,16 +161,23 @@ def _convert(
         if method != ExtractionMethod.OCR and len(native) >= 5 and cov < COVERAGE_WARNING:
             alt_text = secondary.page_text(n)
             alt_cov = coverage(native, words(alt_text))
+            alt_method, marker = ExtractionMethod.SECONDARY, SECONDARY_MARKER
+            if analysis.rotation:
+                # pdfplumber scrambles or reverses text that runs sideways or upside down.
+                alt_text = _text_layer(doc[n - 1])
+                alt_cov = coverage(native, words(alt_text))
+                alt_method, marker = ExtractionMethod.TEXT_LAYER, TEXT_LAYER_MARKER
             if alt_text.strip() and alt_cov > cov + 0.05:
                 log.info(
-                    "Page %d of %s recovered with pdfplumber (%.0f%% -> %.0f%%)",
+                    "Page %d of %s recovered with %s (%.0f%% -> %.0f%%)",
                     n,
                     name,
+                    alt_method.value,
                     cov * 100,
                     alt_cov * 100,
                 )
-                md = SECONDARY_MARKER + "\n\n" + mdutil.plain_text_to_markdown(alt_text)
-                method = ExtractionMethod.SECONDARY
+                md = marker + "\n\n" + mdutil.plain_text_to_markdown(alt_text)
+                method = alt_method
                 recovery[n] = (
                     RecoveryStatus.RECOVERED
                     if alt_cov >= COVERAGE_WARNING
@@ -185,6 +206,8 @@ def _convert(
                     md, method, cov = legacy, ExtractionMethod.PRIMARY_COLUMNS, l_cov
                     order_recovered.add(n)
 
+        if mdutil.malformed_table_rows(md):
+            md = mdutil.repair_table_rows(md, secondary.page_tables(n))
         md, restored, _unresolved = mdutil.restore_links(md, exam.link_anchors.get(n, []))
         if restored:
             restored_links[n] = restored
@@ -217,6 +240,7 @@ def _convert(
     has_text = bool(words(strip_markdown(body)))
     if not has_text:
         outcome = OutcomeKind.FAILED
+        assessment = Assessment.FAILED_QUALITY  # "Passed" would be misleading without output
     elif assessment.name == "FAILED_QUALITY":
         outcome = OutcomeKind.PARTIAL
     else:
@@ -226,10 +250,10 @@ def _convert(
         {p.method for p in pages.values() if p.method != ExtractionMethod.NONE},
         key=list(ExtractionMethod).index,
     )
-    title = exam.title
+    title = mdutil.clean_title(exam.title)
     if not title:
         heads = mdutil.heading_lines(body)
-        title = heads[0][1] if heads else None
+        title = mdutil.clean_title(strip_markdown(heads[0][1])) if heads else None
     return ConversionResult(
         source_name=name,
         page_count=page_count,
