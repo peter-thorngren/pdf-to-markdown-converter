@@ -133,6 +133,13 @@ def test_link_whose_url_is_a_prefix_of_another_is_reported_missing() -> None:
     assert unresolved == ["https://example.com"]
 
 
+def test_links_do_not_break_images_or_table_cells() -> None:
+    page = "![docs](a.png)\n\n|A|B|\n|---|---|\n|docs|x|"
+    out, restored, _ = md.restore_links(page, [("https://d.example/a|b", "docs")])
+    assert out == "![docs](a.png)\n\n|A|B|\n|---|---|\n|[docs](https://d.example/a%7Cb)|x|"
+    assert restored and "https://d.example/a|b" in md.link_targets(out)
+
+
 # ---- structure ---------------------------------------------------------------------
 
 

@@ -174,6 +174,7 @@ def _find_anchor(md: str, text: str, before: tuple[str, ...]) -> tuple[int, int]
     """
     protected = [m.span() for m in re.finditer(r"<!--.*?-->|^```.*?^```", md, re.M | re.S)]
     protected += [m.span() for m in _LINK.finditer(md)]
+    protected += [m.span() for m in re.finditer(r"!\[[^\]]*\]\([^)]*\)", md)]  # images
     pattern = r"\s+".join(re.escape(part) for part in text.split())
     pattern = (r"(?<!\w)" if text[0].isalnum() else "") + pattern
     pattern += r"(?!\w)" if text[-1].isalnum() else ""
@@ -182,7 +183,7 @@ def _find_anchor(md: str, text: str, before: tuple[str, ...]) -> tuple[int, int]
     for match in re.finditer(pattern, md):
         if any(a < match.end() and match.start() < b for a, b in protected):
             continue
-        preceding = words(strip_markdown(md[max(0, match.start() - 400) : match.start()]))
+        preceding = words(strip_markdown(md[max(0, match.start() - 120) : match.start()]))
         score = 0
         for left, right in zip(reversed(before), reversed(preceding), strict=False):
             if left != right:
@@ -232,6 +233,7 @@ def restore_links(md: str, anchors: Sequence[Sequence[Any]]) -> tuple[str, list[
         span = _find_anchor(md, text, before) if len(text) >= 2 else None
         if span is not None:
             target = uri.replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+            target = target.replace("|", "%7C")  # would split a table cell
             md = f"{md[: span[0]]}[{md[span[0] : span[1]]}]({target}){md[span[1] :]}"
             restored.append(uri)
         elif canonical_uri(uri) not in link_targets(md):
