@@ -7,8 +7,9 @@ modify the converted Markdown.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from pdfmd.conversion.extractor import (
@@ -67,6 +68,7 @@ class DetectionContext:
     order_recovered: set[int] = field(default_factory=set)
     ocr_language: str | None = None
     missing_ocr_languages: tuple[str, ...] = ()
+    decoded_lines: dict[int, list[str]] = field(default_factory=dict)
 
     def analysis(self, number: int) -> PageAnalysis:
         return self.exam.analyses[number - 1]
@@ -159,12 +161,13 @@ def detect_scanned(ctx: DetectionContext, n: int) -> list[Issue]:
             )
         ]
         low = ctx.low_confidence_words.get(n, [])
+        many = len(low) >= max(5, 0.05 * len(words(strip_markdown(p.markdown))))
         if conf < OCR_WARNING or len(low) > 0:
             sev = (
                 Severity.CRITICAL
                 if conf < OCR_CRITICAL
                 else Severity.WARNING
-                if conf < OCR_WARNING or len(low) >= 5
+                if conf < OCR_WARNING or many
                 else Severity.INFO
             )
             issues.append(
@@ -322,7 +325,7 @@ def detect_diagrams(ctx: DetectionContext, n: int) -> list[Issue]:
 Table = list[list[str | None]]
 
 
-def _compact(table: Table) -> Table:
+def _compact(table: Table, *, join_rows: bool = True) -> Table:
     """The table without artefacts of double ruling lines.
 
     pdfplumber reports a double line as an extra empty column, and a cell whose
@@ -350,7 +353,7 @@ def _compact(table: Table) -> Table:
         filled = [i for i, c in enumerate(cells) if (c or "").strip()]
         if not filled:
             continue
-        if None in cells and out and all((out[-1][i] or "").strip() for i in filled):
+        if join_rows and None in cells and out and all((out[-1][i] or "").strip() for i in filled):
             for i in filled:
                 out[-1][i] = f"{out[-1][i]} {cells[i]}"
             continue
@@ -370,16 +373,60 @@ def _is_confirmed(table: Table, markdown: str) -> bool:
     def key(cells: Iterable[str | None]) -> tuple[str, ...]:
         # Line ends inside a cell, and hyphens at them, differ between the two.
         plain = (strip_markdown((c or "").replace("<br>", " ")) for c in cells)
-        found = ("".join(words(c)) for c in plain)
+        found = (re.sub(r"([^\W\d_])\1\1", r"\1\1", "".join(words(c))) for c in plain)
         return tuple(c for c in found if c)
 
-    present = {
-        key(line.strip().strip("|").split("|"))
+    rows = [
+        line.strip().removeprefix("|").removesuffix("|").split("|")
         for line in markdown.splitlines()
         if line.lstrip().startswith("|")
-    }
+    ]
+    present = {key(row) for row in rows}
+
+    everything = "".join(words(strip_markdown(markdown.replace("<br>", " "))))
+
+    def same_places(row: Sequence[str | None]) -> bool:
+        """A merged cell is right when its text stands whole at its first position."""
+        filled = [i for i, c in enumerate(row) if (c or "").strip()]
+        if filled == [0] and "".join(key(row)) in everything:
+            return True  # a note across the table, perhaps set as a paragraph
+        return any(
+            len(other) == len(row)
+            and key(other) == key(row)
+            and [i for i, c in enumerate(other) if c.strip()] == filled
+            for other in rows
+        )
+
+    # A row with text in one cell is either a cell cut in two or a title across the table.
     compact = _compact(table)
-    return all(None not in row and key(row) in present for row in compact)
+    for version in (compact, _compact(table, join_rows=False)):
+        if all(key(row) in present if None not in row else same_places(row) for row in version):
+            return True
+    # A cell that covers several rows: the Markdown may divide it at the right places.
+    width = len(compact[0])
+    columns = ["".join(key(c)) for c in zip(*compact, strict=True)]
+    divided = [r for r in rows if len(r) == width and not re.match(r"[\s:-]+$", r[0])]
+    whole = all(c.strip() for r in divided for c in r)
+    return (
+        whole
+        and len(divided) >= len(compact)
+        and all(
+            column and column in "".join(key(r[i] for r in divided))
+            for i, column in enumerate(columns)
+        )
+    )
+
+
+def _table_words(markdown: str) -> list[str]:
+    text = " ".join(line for line in markdown.splitlines() if line.lstrip().startswith("|"))
+    return words(strip_markdown(text.replace("<br>", " ").replace("|", " ")))
+
+
+def _is_in_tables(table: Table, markdown: str) -> bool:
+    """Whether all text of the table stands in Markdown tables, perhaps in one joined table."""
+    wanted = Counter(w for row in table for c in row for w in words(c or ""))
+    missing = wanted - Counter(_table_words(markdown))
+    return sum(missing.values()) <= 0.05 * sum(wanted.values())
 
 
 def detect_tables(ctx: DetectionContext, n: int) -> list[Issue]:
@@ -403,8 +450,8 @@ def detect_tables(ctx: DetectionContext, n: int) -> list[Issue]:
     if not tables:
         return issues
     md_tables = count_tables(p.markdown)
-    if len(tables) > md_tables:
-        missing = tables[md_tables:] if md_tables else tables
+    if len(tables) > md_tables and not all(_is_in_tables(t, p.markdown) for t in tables):
+        missing = [t for t in tables if not _is_in_tables(t, p.markdown)]
         suggestion = "\n\n".join(table_to_markdown(t) for t in missing)
         issues.append(
             _issue(
@@ -445,10 +492,11 @@ def detect_headings(ctx: DetectionContext, n: int) -> list[Issue]:
         return []
     headings = {" ".join(words(h)) for _, h in heading_lines(p.markdown)}
     body = " ".join(words(strip_markdown(p.markdown)))
+    cells = "".join(_table_words(p.markdown))
     demoted = []
     for cand in candidates:
         key = " ".join(words(cand))
-        if not key or key.replace(" ", "").isdigit():
+        if not key or key.replace(" ", "").isdigit() or key.replace(" ", "") in cells:
             continue
         if not any(key in h or h in key for h in headings if h) and key in body:
             demoted.append(cand)
@@ -548,9 +596,23 @@ def detect_special_characters(ctx: DetectionContext, n: int) -> list[Issue]:
                 recovery=RecoveryStatus.NOT_POSSIBLE,
             )
         )
+    native_text = a.native_text
+    for line in ctx.decoded_lines.get(n, []):
+        native_text = native_text.replace(line, "")
+    if ctx.decoded_lines.get(n):
+        issues.append(
+            _issue(
+                IssueCategory.SPECIAL_CHARACTERS,
+                Severity.INFO,
+                n,
+                f"The font of {len(ctx.decoded_lines[n])} line(s) has no readable characters; "
+                "their text was read by local OCR instead.",
+                recovery=RecoveryStatus.RECOVERED,
+            )
+        )
     native_special = {
         c
-        for c in a.native_text
+        for c in native_text
         if ord(c) > 127 and not c.isspace() and c not in BULLET_CHARS and c not in LIGATURES
     }
     if native_special and p.method != ExtractionMethod.OCR:

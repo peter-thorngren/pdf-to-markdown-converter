@@ -105,3 +105,18 @@ def test_render_converted_document_front_matter_and_banner() -> None:
     assert 'google_drive_file_id: "FILEID"' in out
     assert "pdfmd_source_key: abc123" in out
     assert "Partial conversion" in out
+
+
+def test_join_merged_cells() -> None:
+    text = "|Dag|Uppgift|Ansvarig|\n|---|---|---|\n|**Verkstade**|**n är st**|**ängd**|\n|1|Städa|Alla|"
+    table = [
+        ["Dag", "Uppgift", "Ansvarig"],
+        ["Verkstadenär stängd", None, None],  # the parser lost a space
+        ["1", "Städa", "Alla"],
+    ]
+    joined = md.join_merged_cells(text, [table], ["Verkstaden", "är", "stängd"])
+    assert joined.splitlines()[2] == "|**Verkstaden är stängd**|||"
+    assert joined.splitlines()[3] == "|1|Städa|Alla|"
+    # Other letters, or no merged cells: nothing changes.
+    assert md.join_merged_cells(text, [[["Verkstaden är öppen", None, None]]]) == text
+    assert md.join_merged_cells(text, [[["1", "Städa", "Alla"]]]) == text

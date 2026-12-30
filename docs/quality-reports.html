@@ -79,7 +79,7 @@ and cannot see text inside images.</div>
 <tr><td>Missing text</td><td>&lt; 90% of text-layer words present in the Markdown (critical below 60%).</td><td>Compare with the original; copy missing passages; try <code>--ocr</code>.</td></tr>
 <tr><td>Incorrect headings</td><td>Lines in larger/bold fonts are not Markdown headings; heading levels skip (H1→H3).</td><td>Promote/demote headings, keep levels sequential.</td></tr>
 <tr><td>Lost table structure</td><td>pdfplumber finds more tables than the Markdown contains.</td><td>Replace with the suggested Markdown table from the report.</td></tr>
-<tr><td>Complex table</td><td>Merged or irregular cells, unless the Markdown has the same rows. A frame around a paragraph is not a table.</td><td>Verify alignment; split or annotate the table.</td></tr>
+<tr><td>Complex table</td><td>Merged or irregular cells, unless the Markdown has the same rows and the text of each merged cell in its first position. A frame around a paragraph is not a table.</td><td>Verify alignment; split or annotate the table.</td></tr>
 <tr><td>Incorrect reading order / Multi-column layout</td><td>Column blocks located in the Markdown out of column order.</td><td>Re-order paragraphs (often recovered automatically).</td></tr>
 <tr><td>Scanned page / OCR uncertainty</td><td>Image-only page; Tesseract mean and per-word confidence for pages and figures; missing language data.</td><td>Run with <code>--ocr</code>; proof-read low-confidence words; install the language data.</td></tr>
 <tr><td>Unsupported images / Diagram</td><td>Embedded images; pages with many vector drawing operations.</td><td>Read text in images with <code>--ocr</code>; add descriptions or export images.</td></tr>

@@ -16,6 +16,7 @@ from pdfmd.models import (
     Severity,
     SourceDocument,
 )
+from pdfmd.quality import detectors
 from pdfmd.quality.analyzer import classify, number_issues
 from pdfmd.quality.recommendations import DEFAULT_RECOMMENDATIONS, recommendation_for
 from pdfmd.quality.report import render_failure_report, render_report
@@ -194,3 +195,38 @@ def test_failure_report() -> None:
         )
         assert "Processing failed" in text and stage.value in text and advice in text
         assert "No converted Markdown file was written" in text
+
+
+# ---- tables with merged cells ----------------------------------------------------
+
+MERGED: detectors.Table = [
+    ["Uppgift", "Ansvarig", None],
+    ["Städa", "Alla mekaniker", None],
+    ["Låsa", "Vakten", "Förmannen"],
+]
+
+
+def test_merged_cells_in_the_right_place_are_confirmed() -> None:
+    right = "|Uppgift|Ansvarig||\n|---|---|---|\n|Städa|Alla mekaniker||\n|Låsa|Vakten|Förmannen|"
+    assert detectors._is_confirmed(MERGED, right)
+    wrong = right.replace("|Städa|Alla mekaniker||", "|Städa||Alla mekaniker|")
+    assert not detectors._is_confirmed(MERGED, wrong)
+
+
+def test_note_across_a_table_may_be_a_paragraph() -> None:
+    table: detectors.Table = [["Däck", "Tryck"], ["Mät varje vecka", None], ["Smalt", "6 bar"]]
+    md = "|Däck|Tryck|\n|---|---|\n|Smalt|6 bar|\n\nMät varje vecka"
+    assert detectors._is_confirmed(table, md)
+
+
+def test_cell_over_several_rows() -> None:
+    table: detectors.Table = [["Hjul", "Ekrar Fälg"], [None, "Nav"]]
+    divided = "|Hjul|Ekrar Fälg|\n|---|---|\n|Hjul|Nav|"
+    assert detectors._is_confirmed(table, divided)
+    assert not detectors._is_confirmed(table, divided.replace("|Hjul|Nav|", "|Nav|Hjul|"))
+
+
+def test_table_joined_with_another_is_not_lost() -> None:
+    md = "|Däck|Tryck|\n|---|---|\n|Smalt|6 bar|\n|Brett|3 bar|"
+    assert detectors._is_in_tables([["Smalt", "6 bar"], ["Brett", "3 bar"]], md)
+    assert not detectors._is_in_tables([["Kedja", "Olja"]], md)

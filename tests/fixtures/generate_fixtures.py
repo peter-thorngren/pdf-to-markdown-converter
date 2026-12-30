@@ -401,6 +401,100 @@ def swedish_scan(path: Path) -> None:
     doc.close()
 
 
+def _workshop_picture() -> bytes:
+    """A drawing with several tones and a label, as an image."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=200, height=120)
+    for i in range(40):
+        shade = 0.25 + 0.6 * i / 40
+        page.draw_rect(pymupdf.Rect(5 * i, 0, 5 * i + 5, 120), color=None, fill=(shade,) * 3)
+    page.draw_circle((50, 80), 28, color=(0, 0, 0), width=3)
+    page.draw_circle((150, 80), 28, color=(0, 0, 0), width=3)
+    page.draw_rect(pymupdf.Rect(60, 8, 145, 30), color=None, fill=(1, 1, 1))
+    page.insert_text((66, 23), "Bakhjul", fontsize=13)
+    png: bytes = page.get_pixmap(dpi=200).tobytes("png")
+    doc.close()
+    return png
+
+
+def workshop_scan(path: Path) -> None:
+    """A scanned handbook: bullets, bold print, ruled tables, a chart and a picture."""
+    drawn = io.BytesIO()
+    c = Canvas(drawn, pagesize=A5, invariant=1)
+    left, top = 56, 470
+
+    def start(number: int, title: str) -> None:
+        c.setFont("Helvetica", 8)
+        c.drawCentredString(210, 550, "CYKELHANDBOK")
+        c.drawCentredString(210, 40, str(number))
+        c.setFont("Helvetica-Bold", 14)
+        c.drawString(left, top + 25, title)
+        c.setFont("Helvetica", 10)
+
+    start(7, "3.1 Dagliga rutiner")
+    c.drawString(left, top, "Varje morgon går hela verkstaden igenom dagens arbete.")
+    c.drawString(left, top - 13, "Alla kontrollerar sin plats och sina verktyg:")
+    for i, text in enumerate(("däck och slangar", "bromsar", "kedjor och växlar")):
+        y = top - 32 - 15 * i
+        c.circle(left + 5, y + 3.5, 1.8, stroke=0, fill=1)
+        c.drawString(left + 18, y, text)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(left, top - 90, "Skyddsglasögon")
+    c.setFont("Helvetica", 10)
+    c.drawString(left + 82, top - 90, "ska alltid användas vid slipning.")
+    c.drawString(left, top - 103, "Den som saknar glasögon får inte använda maskinen.")
+    c.showPage()
+
+    start(8, "3.2 Ansvar")
+    c.drawString(left, top, "Tabellen visar vem som ansvarar för vad i verkstaden.")
+    table = Table(
+        [
+            ["Uppgift", "Ansvarig", ""],
+            ["", "Vardag", "Helg"],
+            ["Öppna förrådet", "Förmannen", "Vakten"],
+            ["Städa golvet", "Alla mekaniker tillsammans", ""],
+            ["Låsa dörren", "Mekanikern", "Vakten"],
+        ],
+        colWidths=[106, 100, 100],
+        rowHeights=20,
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.7, colors.black),
+                ("SPAN", (1, 0), (2, 0)),
+                ("SPAN", (0, 0), (0, 1)),
+                ("SPAN", (1, 3), (2, 3)),
+                ("BACKGROUND", (0, 0), (-1, 1), colors.Color(0.1, 0.25, 0.5)),
+                ("TEXTCOLOR", (0, 0), (-1, 1), colors.white),
+                ("BACKGROUND", (0, 2), (0, -1), colors.Color(0.85, 0.9, 0.8)),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ]
+        )
+    )
+    table.wrapOn(c, 306, 200)
+    table.drawOn(c, left, top - 125)
+    c.showPage()
+
+    start(9, "3.3 Cykelns delar")
+    c.drawString(left, top, "Bilden visar cykeln från sidan med alla större delar.")
+    c.drawImage(ImageReader(io.BytesIO(_workshop_picture())), left + 40, top - 150, 200, 120)
+    c.setFont("Helvetica-Oblique", 8)
+    c.drawString(left + 40, top - 165, "Bild 3.1 Cykeln från sidan")
+    c.showPage()
+    c.save()
+
+    source = pymupdf.open(stream=drawn.getvalue(), filetype="pdf")
+    doc = pymupdf.open()
+    for page in source:
+        pix = page.get_pixmap(dpi=200, colorspace="gray")
+        scan = doc.new_page(width=page.rect.width, height=page.rect.height)
+        scan.insert_image(scan.rect, stream=pix.tobytes("png"))
+    doc.save(str(path), deflate=True, garbage=3)
+    source.close()
+    doc.close()
+
+
 def main() -> None:
     generators = {
         "sample.pdf": sample,
@@ -417,6 +511,7 @@ def main() -> None:
         "broken_links.pdf": broken_links,
         "swedish.pdf": swedish,
         "swedish_scan.pdf": swedish_scan,  # made from swedish.pdf
+        "workshop_scan.pdf": workshop_scan,
     }
     for name, func in generators.items():
         func(HERE / name)

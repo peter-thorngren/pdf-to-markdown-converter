@@ -117,6 +117,10 @@ def fix_numbered_lists(md: str) -> str:
     return "\n".join(lines)
 
 
+def is_table_separator(line: str) -> bool:
+    return bool(_TABLE_SEPARATOR.match(line))
+
+
 def count_tables(md: str) -> int:
     return len(_TABLE_SEPARATOR.findall(md))
 
@@ -262,7 +266,7 @@ def restore_links(md: str, anchors: Sequence[Sequence[Any]]) -> tuple[str, list[
 # ---- table rows ------------------------------------------------------------------
 
 
-def _row_cells(line: str) -> list[str]:
+def row_cells(line: str) -> list[str]:
     return re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|"))
 
 
@@ -275,13 +279,90 @@ def malformed_table_rows(md: str) -> list[tuple[int, str, int]]:
         if not line.lstrip().startswith("|"):
             width = 0
         elif _TABLE_SEPARATOR.match(line):
-            width = len(_row_cells(line))
+            width = len(row_cells(line))
             header = lines[i - 1] if i else ""
-            if header.lstrip().startswith("|") and len(_row_cells(header)) > width:
+            if header.lstrip().startswith("|") and len(row_cells(header)) > width:
                 out.append((i - 1, header, width))
-        elif width and len(_row_cells(line)) > width:
+        elif width and len(row_cells(line)) > width:
             out.append((i, line, width))
     return out
+
+
+def _letters(text: str) -> Counter[str]:
+    text = strip_markdown(re.sub(r"<br\s*/?>", " ", text))
+    return Counter("".join(normalise(text).replace("-", "").split()))
+
+
+def _respaced(line: str, printed: Sequence[str]) -> str:
+    """The line with the spaces of the ``printed`` words; parsers place some wrongly."""
+    wanted = "".join(normalise(line).split())
+    for start, first in enumerate(printed):
+        if not wanted.startswith(first):
+            continue
+        seen = ""
+        for end in range(start, len(printed)):
+            seen += printed[end]
+            if seen == wanted:
+                return " ".join(printed[start : end + 1])
+            if not wanted.startswith(seen):
+                break
+    return line
+
+
+def join_merged_cells(
+    md: str, tables: Sequence[Sequence[Sequence[str | None]]], printed: Sequence[str] = ()
+) -> str:
+    """Put the text of a merged cell back into one cell.
+
+    The engine cuts such a text where the column lines would run, even inside a
+    word. The independent parser returns it whole, with ``None`` for the
+    positions it covers. A row is changed only when both have the same letters.
+    ``printed`` holds the words of the page in reading order.
+    """
+    printed = [normalise(word) for word in printed]
+    wanted: list[list[str]] = []
+    for table in tables:
+        for row in table:
+            if None in row and any((c or "").strip() for c in row):
+                wanted.append([(c or "").strip() for c in row if (c or "").strip()])
+    if not wanted:
+        return md
+    lines = md.splitlines()
+    for i, line in enumerate(lines):
+        if not line.lstrip().startswith("|") or _TABLE_SEPARATOR.match(line):
+            continue
+        cells = row_cells(line)
+        letters = [_letters(c) for c in cells]
+        for texts in wanted:
+            joined = list(cells)
+            at = 0
+            for text in texts:
+                target, have, first = _letters(text), Counter[str](), -1
+                while at < len(cells) and have != target:
+                    if letters[at]:
+                        have += letters[at]
+                        if first < 0:
+                            first = at
+                        else:
+                            bold = all(
+                                c.strip().startswith("**") for c in (joined[first], cells[at])
+                            )
+                            whole = "<br>".join(
+                                _respaced(t.strip(), printed)
+                                for t in text.splitlines()
+                                if t.strip()
+                            )
+                            whole = whole.replace("|", "\\|")
+                            joined[first] = f"**{whole}**" if bold else whole
+                            joined[at] = ""
+                    at += 1
+                if have != target:
+                    break
+            else:
+                if joined != cells and not any(letters[at:]):
+                    lines[i] = "|" + "|".join(joined) + "|"
+                    break
+    return "\n".join(lines)
 
 
 def repair_table_rows(md: str, tables: Sequence[Sequence[Sequence[str | None]]]) -> str:

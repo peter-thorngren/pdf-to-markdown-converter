@@ -67,6 +67,8 @@ class PageText:
     text: str = ""
     words: list[Word] = field(default_factory=list)
     has_highlight: bool = False
+    bold_lines: list[str] = field(default_factory=list)
+    titles: list[str] = field(default_factory=list)  # lines in very large print
 
     def rows(self) -> list[list[Word]]:
         """Words grouped into printed lines, top to bottom and left to right."""
@@ -91,7 +93,8 @@ def join_hyphen(left: str, right: str, hyphenated: Collection[str] = ()) -> str:
     The hyphen is kept where it belongs to the spelling: before a conjunction
     (``fram- och``), after an abbreviation (``ABS-broms``), next to digits, before
     a capital (``Cykel-ABS``), in addresses, and in words that the document
-    also writes with a hyphen in the middle of a line.
+    also writes with a hyphen in the middle of a line. ``till-lämpa`` becomes
+    ``tillämpa`` if the document has that word: a triple letter is often reduced.
     """
     bare_right = re.split(r"[^\w]", right)[0]
     tail = re.split(r"[-/(–]", left)[-1]
@@ -107,13 +110,22 @@ def join_hyphen(left: str, right: str, hyphenated: Collection[str] = ()) -> str:
         or (right[:1].isupper() and not (tail.isupper() and bare_right.isupper()))
         or f"{tail}-{bare_right}".casefold() in hyphenated
     )
-    return f"{left}-{right}" if keep else left + right
+    if keep:
+        return f"{left}-{right}"
+    if tail[-2:] == right[:1] * 2 and (tail + bare_right[1:]).casefold() in hyphenated:
+        return left + right[1:]
+    return left + right
 
 
 def hyphenated_words(texts: Iterable[str]) -> set[str]:
-    """Compounds written with a hyphen inside a line, for :func:`join_hyphen`."""
+    """Spellings seen inside a line that :func:`join_hyphen` needs.
+
+    These are compounds with a hyphen and words with a double letter.
+    """
     found: set[str] = set()
     for text in texts:
+        doubled = re.finditer(rf"(?<!\S){_WORD}*([^\W\d_])\1{_WORD}+(?![-\w])", text)
+        found.update(m[0].casefold() for m in doubled)
         found.update(m.casefold() for m in re.findall(rf"(?<!\S){_WORD}+-{_WORD}+", text))
     return found
 
@@ -127,7 +139,8 @@ def fix_hyphens(md: str, page: PageText, hyphenated: Collection[str]) -> str:
         if not a or not b:
             continue
         wanted = join_hyphen(left, right, hyphenated)
-        separator = wanted[len(left) : len(wanted) - len(right)]
+        reduced = len(wanted) < len(left) + len(right)
+        separator = "" if reduced else wanted[len(left) : len(wanted) - len(right)]
         middle = r"(?:-?(?:\*\*|_)?<br>(?:\*\*|_)?|-[ ]?|)"
         pattern = rf"(?<!\w)({re.escape(a)}){middle}({re.escape(b)})(?!\w)"
         # A joined form that is printed on the page as such is right already.
@@ -135,8 +148,13 @@ def fix_hyphens(md: str, page: PageText, hyphenated: Collection[str]) -> str:
 
         joined = a + b if printed else None
 
-        def replace(match: re.Match[str], sep: str = separator, right: str | None = joined) -> str:
-            return match[0] if match[0] == right else match[1] + sep + match[2]
+        def replace(
+            match: re.Match[str],
+            sep: str = separator,
+            right: str | None = joined,
+            skip: int = int(reduced),
+        ) -> str:
+            return match[0] if match[0] == right else match[1] + sep + match[2][skip:]
 
         md = _outside_comments(md, re.compile(pattern), replace)
     return md
@@ -289,7 +307,7 @@ def nested_entries(entries: Sequence[tuple[str, str]]) -> str:
         depth = section[1].count(".") if section else 0
         while parents and parents[-1] >= depth:
             parents.pop()
-        out.append(f"{'  ' * len(parents)}- {title} … {number}")
+        out.append(f"{'  ' * len(parents)}- {title}" + (f" … {number}" if number else ""))
         parents.append(depth)
     return "\n".join(out)
 
@@ -360,7 +378,8 @@ def fix_highlights(md: str, page: PageText) -> str:
     if "<mark>" not in md or page.has_highlight:
         return md
     vocabulary = {re.sub(r"^\W+|\W+$", "", w.text).casefold() for w in page.words}
-    cut = re.sub(r"(?:_ _|\s)?</?mark>(?:_ _|\s)?", "\0", md)
+    cut = re.sub(r"(?:_ _|[ ])?</?mark>(?:_ _|[ ])?", "\0", md)
+    cut = re.sub(r"^(\s*(?:#{1,6}|[-+*]|\d{1,3}[.)]))\0", r"\1 \0", cut, flags=re.M)
 
     def mend(match: re.Match[str]) -> str:
         parts = match.group().split("\0")

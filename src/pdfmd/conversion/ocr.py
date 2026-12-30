@@ -16,15 +16,29 @@ processes and may run in worker threads.
 from __future__ import annotations
 
 import html
+import itertools
 import os
 import re
 import shutil
 import sys
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
+from PIL import Image
+
+from pdfmd.conversion.ocr_image import (
+    Grid,
+    find_bullet,
+    find_grids,
+    find_pictures,
+    has_fills,
+    split_bullet,
+    stroke_width,
+)
 from pdfmd.utils.logging import get_logger
 from pdfmd.utils.text import words
 
@@ -75,6 +89,7 @@ class OcrWord:
     text: str
     confidence: float
     box: Box
+    bold: bool = False
 
 
 @dataclass
@@ -101,6 +116,16 @@ class OcrResult:
     word_count: int
     low_confidence_words: list[str] = field(default_factory=list)
     lines: list[OcrLine] = field(default_factory=list)
+    grids: list[Grid] = field(default_factory=list)  # ruled tables
+    pictures: list[Picture] = field(default_factory=list)
+
+
+@dataclass
+class Picture:
+    """A photograph, map or drawing on a scanned page, and the labels in it."""
+
+    box: Box
+    text: OcrResult = field(default_factory=lambda: OcrResult("", 0.0, 0))
 
 
 @dataclass
@@ -513,7 +538,6 @@ def probe_language(image: OcrImage, installed: Collection[str]) -> str:
 def render(page: Any, *, dpi: int = 300, clip: Box | None = None) -> OcrImage:
     """Render a PyMuPDF page, or a region of it, in greyscale."""
     import pymupdf
-    from PIL import Image
 
     if clip is not None:
         pixels = clip.area * (dpi / 72) ** 2
@@ -590,34 +614,224 @@ def recognise_page(image: OcrImage, *, language: str = "eng") -> OcrResult:
     """Read a whole page, keeping per-word confidence.
 
     A local threshold separates text from its background, which keeps text on
-    coloured boxes that a single threshold for the page loses.
+    coloured boxes that a single threshold for the page loses. Pictures are taken
+    out first and read on their own, because their texture is read as letters and
+    spoils the order of the text beside them.
     """
     local = _supports_local_threshold()
 
-    def read(source: OcrImage) -> OcrResult:
-        lines = _run(source, language, 3, local_threshold=local)
-        return _result([line for line in lines if not _is_noise_line(line)])
+    def read(source: OcrImage) -> tuple[OcrResult, OcrResult, OcrImage, OcrImage]:
+        original = np.asarray(source.image)
+        grids, pixels = find_grids(original, source.dpi)
+        pictures = find_pictures(original, source.dpi, grids)
+        for x0, y0, x1, y1 in pictures:
+            pixels[y0:y1, x0:x1] = 255
+        clean = replace(source, image=Image.fromarray(pixels))
+        lines = _run(clean, language, 3, local_threshold=local)
+        everything = _result(lines)
+        lines = [line for line in map(_without_scraps, lines) if line.words]
+        result = _result([line for line in lines if not _is_noise_line(line)])
+        scale = 72 / source.dpi
+        result.grids = [g.scaled(scale, source.x0, source.y0) for g in grids]
+        result.pictures = [
+            Picture(
+                Box(
+                    x0 * scale + source.x0,
+                    y0 * scale + source.y0,
+                    x1 * scale + source.x0,
+                    y1 * scale + source.y0,
+                )
+            )
+            for x0, y0, x1, y1 in pictures
+        ]
+        return everything, result, clean, source
 
-    best = read(image)
-    if best.mean_confidence < SIDEWAYS_CONFIDENCE:  # perhaps scanned sideways
+    first, best, clean, source = read(image)
+    if first.word_count and first.mean_confidence < SIDEWAYS_CONFIDENCE:  # perhaps sideways
         for angle in (90, 270, 180):
-            turned = OcrImage(image.image.rotate(angle, expand=True), image.dpi)
-            other = read(turned)
+            other, result, turned, upright = read(
+                OcrImage(image.image.rotate(angle, expand=True), image.dpi)
+            )
             if (
-                other.mean_confidence > best.mean_confidence + 15
-                and other.word_count >= best.word_count * 0.5
+                other.mean_confidence > first.mean_confidence + 15
+                and other.word_count >= first.word_count * 0.5
             ):
-                best, image = other, turned
-    return _add_missed_labels(best, image, language) if local else best
+                first, best, clean, source = other, result, turned, upright
+    if local and has_fills(np.asarray(clean.image), clean.dpi):
+        best = _add_missed_labels(best, clean, language)
+    _mark_bullets(best.lines, clean)
+    lines = [_reread(line, clean, language) for line in best.lines]
+    _with_label_numbers(lines)
+    _mark_bold(lines, clean)
+    best = replace(_result(lines), grids=best.grids, pictures=best.pictures)
+    _read_pictures(best, source, language)
+    return best
+
+
+def _reread(line: OcrLine, image: OcrImage, language: str) -> OcrLine:
+    """Read a doubtful list item again without its bullet, which confuses Tesseract."""
+    text = line.words[1:]
+    if line.words[0].text != BULLET or not text or min(w.confidence for w in text) >= 60:
+        return line
+    scale = image.dpi / 72
+    box, pad = union([w.box for w in text]), 0.3 * line.size
+    x0, y0 = max(image.x0, box.x0 - pad), max(image.y0, box.y0 - pad)
+    area = (x0, y0, box.x1 + pad, box.y1 + pad)
+    left, top, right, bottom = (
+        round((v - o) * scale) for v, o in zip(area, (image.x0, image.y0) * 2, strict=True)
+    )
+    part = OcrImage(image.image.crop((left, top, right, bottom)), image.dpi, x0, y0)
+    again = _run(part, language, 7, local_threshold=False)
+    if len(again) != 1:
+        return line
+
+    def mean(words: Sequence[OcrWord]) -> float:
+        return sum(w.confidence for w in words) / len(words)
+
+    sure = mean(again[0].words)
+    if sure <= mean(text):
+        return line
+    if "".join(w.text for w in again[0].words) == "".join(w.text for w in text):
+        text = [replace(w, confidence=max(sure, w.confidence)) for w in text]
+        return OcrLine([line.words[0], *text], line.size, line.paragraph)
+    return OcrLine([line.words[0], *again[0].words], line.size, line.paragraph)
+
+
+def _read_pictures(result: OcrResult, image: OcrImage, language: str) -> None:
+    """Read the labels in the pictures; a page that is one picture has them as its text."""
+    vocabulary = set(words(result.text))
+    scale = image.dpi / 72
+    for picture in result.pictures:
+        x0, y0, x1, y1 = picture.box
+        area = (
+            round((x0 - image.x0) * scale),
+            round((y0 - image.y0) * scale),
+            round((x1 - image.x0) * scale),
+            round((y1 - image.y0) * scale),
+        )
+        crop = image.image.crop(area)
+        zoom = max(1.0, FIGURE_DPI / image.dpi)  # labels are small
+        size = (round(crop.width * zoom), round(crop.height * zoom))
+        if size[0] * size[1] > MAX_FIGURE_PIXELS:
+            zoom, size = 1.0, crop.size
+        part = OcrImage(crop.resize(size), round(image.dpi * zoom), x0, y0)
+        picture.text = recognise_figure(part, language=language, vocabulary=vocabulary)
+    if not result.word_count and result.pictures:
+        lines = [line for picture in result.pictures for line in picture.text.lines]
+        full = replace(_result(lines), grids=result.grids)
+        result.text, result.mean_confidence = full.text, full.mean_confidence
+        result.word_count, result.lines = full.word_count, full.lines
+        result.low_confidence_words = full.low_confidence_words
+        result.pictures = []
+
+
+# How Tesseract tends to read round and square bullets.
+BULLET_READINGS = frozenset("eos«»°·¢+©.,•*¥®&")
+BULLET = "•"
+
+
+def _pixel_area(image: OcrImage, box: Box) -> tuple[float, float, float, float]:
+    scale = image.dpi / 72
+    return (
+        (box.x0 - image.x0) * scale,
+        (box.y0 - image.y0) * scale,
+        (box.x1 - image.x0) * scale,
+        (box.y1 - image.y0) * scale,
+    )
+
+
+def _mark_bullets(lines: Sequence[OcrLine], image: OcrImage) -> None:
+    pixels = np.asarray(image.image)
+    for line in lines:
+        _mark_bullet(line, pixels, image.dpi / 72, image.x0, partial(_pixel_area, image))
+
+
+def _mark_bold(lines: Sequence[OcrLine], image: OcrImage) -> None:
+    """Find bold words by the width of their strokes."""
+    pixels = np.asarray(image.image)
+    scale = image.dpi / 72
+    sizes = sorted(line.size for line in lines for _ in line.text)
+    body = sizes[len(sizes) // 2] if sizes else 0.0
+    strokes: dict[int, float] = {}  # by word: width of the strokes for the size of the line
+    weights: list[tuple[float, int]] = []
+    for line in lines:
+        for word in line.words:
+            if sum(c.isalpha() for c in word.text) >= 3:
+                box = _pixel_area(image, word.box)
+                width = stroke_width(pixels, box) / max(1.0, line.size * scale)
+                strokes[id(word)] = width
+                if abs(line.size - body) <= 0.1 * body:
+                    weights.append((width, len(word.text)))
+    if not weights:
+        return
+    weights.sort()
+    wanted, seen = sum(n for _, n in weights) * 0.35, 0
+    normal = next(w for w, n in weights if (seen := seen + n) >= wanted)
+    for line in lines:
+        # Small print is relatively heavier.
+        limit = normal * (1.42 if line.size >= 0.92 * body else 1.7)
+        line.words = _with_bold(line.words, strokes, limit)
+
+
+def _with_bold(line: list[OcrWord], strokes: dict[int, float], limit: float) -> list[OcrWord]:
+    known = [strokes.get(id(w)) if w.confidence >= 60 else None for w in line]
+    plain = [s for s in known if s is not None and s < limit]
+    if plain:
+        limit = max(limit, 1.3 * sum(plain) / len(plain))
+    bold = [s is not None and s >= limit for s in known]
+    start = 0
+    for judged, group in itertools.groupby(known, key=lambda s: s is not None):
+        end = start + len(list(group))
+        if not judged:  # short words follow their neighbours
+            near = [bold[j] for j in (start - 1, end) if 0 <= j < len(line)]
+            bold[start:end] = [bool(near) and all(near)] * (end - start)
+        start = end
+    return [replace(w, bold=True) if b else w for w, b in zip(line, bold, strict=True)]
+
+
+def _mark_bullet(line: OcrLine, pixels: Any, scale: float, left: float, area: Any) -> None:
+    """Replace whatever was read for a bullet, or nothing, by ``•``."""
+    size = line.size
+    first = line.words[0]
+    count = 0
+    for word, following in itertools.pairwise(line.words):
+        gap = following.box.x0 - word.box.x1
+        mark = not _is_word(word.text) or set(word.text) <= BULLET_READINGS
+        if count == 2 or len(word.text) > 3 or not mark or gap < 0.15 * size:
+            break
+        count += 1
+    text = line.words[count]
+    top, bottom = text.box.y0, text.box.y0 + max(size, text.box.y1 - text.box.y0)
+
+    def bullet(x0: float, x1: float, box: Box) -> OcrWord:
+        return OcrWord(BULLET, 95.0, Box(x0 / scale + left, box.y0, x1 / scale + left, box.y1))
+
+    start = first.box.x0 - 0.3 * size if count else text.box.x0 - 2.4 * size
+    around = Box(start, top, text.box.x0 - 0.15 * size, bottom)
+    found = find_bullet(pixels, area(around), size * scale)
+    if found:
+        line.words = [bullet(*found, text.box), *line.words[count:]]
+        return
+    joined = re.match(r"^[«»•·*¢°.]+(?=[^\W_]{2})", first.text)
+    if joined:
+        parts = split_bullet(pixels, area(first.box), size * scale)
+        if parts:
+            box = first.box._replace(x0=parts[2] / scale + left)
+            rest = replace(first, text=first.text[joined.end() :], box=box)
+            line.words = [bullet(parts[0], parts[1], first.box), rest, *line.words[1:]]
 
 
 def _add_missed_labels(result: OcrResult, image: OcrImage, language: str) -> OcrResult:
     """Add light text on dark areas, which the local threshold removes."""
     known = [w.box for line in result.lines for w in line.words]
     vocabulary = set(words(result.text))
+    sparse = _run(image, language, 11, local_threshold=False)
+    in_cells = _in_empty_cells(result, sparse)
+    result.lines += in_cells
+    known += [w.box for line in in_cells for w in line.words]
     extra = [
         line
-        for candidate in _run(image, language, 11, local_threshold=False)
+        for candidate in sparse
         if (line := _clean_line(candidate, known, vocabulary)).words
         and line.paragraph != UNPROVEN
         and _is_convincing(line)
@@ -630,7 +844,61 @@ def _add_missed_labels(result: OcrResult, image: OcrImage, language: str) -> Ocr
         top = line.box.y0
         after = [i for i, other in enumerate(lines) if other.box.y1 <= top + line.size / 2]
         lines.insert(after[-1] + 1 if after else 0, line)
-    return _result(lines) if extra else result
+    if not extra and not in_cells:
+        return result
+    return replace(_result(lines), grids=result.grids, pictures=result.pictures)
+
+
+def _in_empty_cells(result: OcrResult, sparse: Sequence[OcrLine]) -> list[OcrLine]:
+    """Words for table cells that are still empty: a single ``X`` or ``1.`` is easily missed."""
+
+    def cell(word: OcrWord) -> tuple[int, int, int] | None:
+        x, y = (word.box.x0 + word.box.x1) / 2, (word.box.y0 + word.box.y1) / 2
+        for i, grid in enumerate(result.grids):
+            at = grid.position(x, y)
+            if at:
+                return i, *at
+        return None
+
+    filled = {cell(w) for line in result.lines for w in line.words if _is_word(w.text)}
+    found = []
+    for line in sparse:
+        kept = [w for w in line.words if _is_word(w.text) and w.confidence >= 40]
+        kept = [w for w in kept if (at := cell(w)) and at not in filled]
+        if kept:
+            found.append(OcrLine(kept, line.size))
+    return found
+
+
+def _with_label_numbers(lines: Sequence[OcrLine]) -> None:
+    """Read ``KI`` as ``K1`` when the page also has the labels ``K2`` and ``K3``."""
+    labels = {w.text.strip(".:") for line in lines for w in line.words}
+    for line in lines:
+        for i, word in enumerate(line.words):
+            if (
+                re.fullmatch(r"[A-ZÀ-Þ][Il][.:]?", word.text)
+                and {
+                    word.text[0] + "2",
+                    word.text[0] + "3",
+                }
+                <= labels
+            ):
+                text = word.text[0] + "1" + word.text[2:]
+                line.words[i] = replace(word, text=text)
+
+
+def _without_scraps(line: OcrLine) -> OcrLine:
+    """Drop letters that are only a speck high, and correct crosses read twice."""
+    kept = []
+    for part in line.words:
+        word = part
+        width, height = word.box.x1 - word.box.x0, word.box.y1 - word.box.y0
+        if word.text[:1].isalnum() and height < 0.3 * line.size:
+            continue
+        if re.fullmatch(r"[xXoO]{0,2}[xX]{1,2}", word.text) and width < 1.2 * height:
+            word = replace(word, text="X" if "X" in word.text else word.text[-1])
+        kept.append(word)
+    return OcrLine(kept, line.size, line.paragraph)
 
 
 def _is_noise_line(line: OcrLine) -> bool:
@@ -638,7 +906,25 @@ def _is_noise_line(line: OcrLine) -> bool:
     known = [w for w in line.words if _is_word(w.text)]
     if not known:
         return all(w.confidence < 80 for w in line.words)
-    return sum(w.confidence for w in known) / len(known) < 30
+    if len(known) > 1 and all(w.text.strip("|[]") in {"I", "l", "1", "i"} for w in known):
+        return True  # the lines between the boxes of a chart
+    mean = sum(w.confidence for w in known) / len(known)
+    if len(known) > 1 and all(len(w.text) <= 2 for w in known):
+        return mean < 75
+    # Labels such as "K4" and list items of one word are easily doubted.
+    if len(known) == 1:
+        token = "".join(c for c in known[0].text if c.isalnum())
+        plausible = len(token) >= 5 and token.isalpha() and _plausible_case(token)
+        return mean < (15 if plausible else 30)
+    return mean < 50 and not _is_convincing(line)
+
+
+def recognise_line(image: OcrImage, *, language: str = "eng") -> str:
+    """Read the image of one printed line."""
+    lines = list(map(_without_scraps, _run(image, language, 7, local_threshold=False)))
+    lines = [line for line in lines if line.words and not _is_noise_line(line)]
+    _mark_bullets(lines, image)
+    return " ".join(line.text for line in lines)
 
 
 # ---- figures ---------------------------------------------------------------------

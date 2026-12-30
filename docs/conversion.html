@@ -87,12 +87,14 @@ HTML comment that names the method, so it is distinguishable from native extract
 <h2>OCR</h2>
 <ul>
 <li>Opt-in with <code>--ocr</code>, or <code>ocr = true</code> in the configuration file.</li>
-<li><strong>Scanned pages</strong> (an image covers ≥ 50% of the page and there is little or no text), and pages whose text layer cannot be decoded, are read as a whole. Headings, lists, contents pages, words divided at line ends and simple tables are rebuilt from the positions and sizes of the words.</li>
+<li><strong>Scanned pages</strong> (an image covers ≥ 50% of the page and there is little or no text), and pages whose text layer cannot be decoded, are read as a whole. Headings, lists, contents pages, bold print, words divided at line ends and tables are rebuilt from the page image and from the positions and sizes of the words. Ruled tables keep their cells, also merged and coloured ones. Pages scanned sideways are turned.</li>
+<li><strong>Pictures on scanned pages</strong> are read separately from the text around them, and their labels are added above the caption as a quoted list</li>
 <li><strong>Figures</strong> on other pages are searched for text. It is added at the place of the figure as a quoted list, one item per label. Words that the text layer already contains are left out.</li>
+<li><strong>Single lines</strong> whose font does not tell which characters it shows are read from the page image.</li>
 <li>The language is detected from the document's text, then from the language stated in the PDF, and otherwise by trying the installed languages. Set <code>--ocr-language</code> to choose it yourself. If the language data is not installed, the report says so.</li>
 <li>Runs locally with Tesseract. No page images or text leave your computer.</li>
 <li>The report records the mean confidence and lists low-confidence words (&lt; 60%). Mean confidence below 85% is a warning, below 60% critical.</li>
-<li>Limits: labels on maps and photographs are often incomplete, tables with wrapped or merged cells can become plain text, and bold and italic are not recognised. Always proof-read OCR text.</li>
+<li>Limits: labels on maps and photographs are often incomplete, tables without ruled lines are recognised only when their columns are clear, a cell that covers several columns or rows has its text in the first one, and italics and links are not recognised. Always proof-read OCR text.</li>
 </ul>
 
 <h2>Recovery rules</h2>
