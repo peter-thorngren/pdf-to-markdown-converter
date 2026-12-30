@@ -11,14 +11,17 @@ Requires the ``dev`` extra (reportlab).
 
 from __future__ import annotations
 
+import io
 import shutil
 from pathlib import Path
 
 import pymupdf
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, A5
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
     Frame,
     ListFlowable,
@@ -258,6 +261,146 @@ def broken_links(path: Path) -> None:
     doc.save(str(path))
 
 
+SWEDISH_CONTENTS = [
+    (0, "1 Allmänt", 2),
+    (1, "1.1 Översikt", 2),
+    (1, "1.2 Förråd och nycklar", 2),
+    (0, "2 Åtgärder", 3),
+    (1, "2.1 Däck och hjul", 3),
+    (2, "2.1.1 Lagning", 3),
+]
+
+
+def _swedish_figure() -> bytes:
+    """A chart with white labels on blue boxes, as an image."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=260, height=120)
+    page.draw_rect(page.rect, color=None, fill=(1, 1, 1))
+    for x, y, label in (
+        (75, 10, "Verkstadschef (2)"),
+        (10, 70, "Förrådsgrupp (4)"),
+        (140, 70, "Mätgrupp (3)"),
+    ):
+        page.draw_rect(pymupdf.Rect(x, y, x + 110, y + 28), color=None, fill=(0.1, 0.35, 0.65))
+        page.insert_text((x + 8, y + 18), label, fontsize=11, color=(1, 1, 1))
+    png: bytes = page.get_pixmap(dpi=200).tobytes("png")
+    doc.close()
+    return png
+
+
+def swedish(path: Path) -> None:
+    """Swedish text layout: hanging hyphens, dash lists, contents, frames and a figure."""
+    c = Canvas(str(path), pagesize=A5, invariant=1)
+    c.setTitle("Handbok för cykelverkstaden")
+    left, top = 56, 470
+
+    def start(number: int) -> None:
+        c.setFont("Helvetica", 8)
+        c.drawCentredString(210, 550, "CYKELHANDBOK")
+        c.drawCentredString(210, 40, str(number))
+        c.setFont("Helvetica", 10)
+
+    def lines(y: float, *texts: str, x: float = left) -> float:
+        for text in texts:
+            c.drawString(x, y, text)
+            y -= 13
+        return y
+
+    def items(y: float, *entries: tuple[str, ...]) -> float:
+        for first, *more in entries:
+            c.drawString(left + 7, y, "–")
+            c.drawString(left + 21, y, first)
+            y = lines(y - 13, *more, x=left + 21)
+        return y
+
+    start(1)
+    c.setFont("Helvetica-Bold", 16)
+    c.drawString(left, top + 25, "Innehåll")
+    c.setFont("Helvetica", 10)
+    y: float = top
+    for depth, title, page in SWEDISH_CONTENTS:
+        number, name = title.split(" ", 1)
+        x = left + 14 * depth
+        c.drawString(x, y, number)
+        c.drawString(x + 28, y, name)
+        begin = x + 28 + c.stringWidth(name, "Helvetica", 10) + 3
+        dots = int((345 - begin) / c.stringWidth(".", "Helvetica", 10))
+        c.drawString(begin, y, "." * dots)
+        c.drawRightString(362, y, str(page))
+        y -= 15
+    c.showPage()
+
+    start(2)
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(left, top + 25, "1.1 Översikt")
+    c.setFont("Helvetica", 10)
+    y = lines(
+        top,
+        "Verkstaden sköter service av kommunens cyklar. Byt alltid fram-",
+        "och bakhjul samtidigt om båda är slitna. Cyklar med ABS-",
+        "broms ska kontrolleras av utbildad personal. Alla verktyg förvaras i verkstads-",
+        "lokalen när arbetet är klart för dagen.",
+    )
+    y = lines(y - 8, "Personalen ska:")
+    y = items(
+        y,
+        ("kontrollera däck, ekrar och växlar",),
+        ("anmäla fel på bromsar till förmannen, även när felet verkar", "litet"),
+        ("låsa förrådet.",),
+    )
+    c.drawImage(ImageReader(io.BytesIO(_swedish_figure())), left, y - 130, 260, 120)
+    c.setFont("Helvetica-Oblique", 8)
+    c.drawString(left, y - 145, "Figur 1.1 Verkstadens grupper")
+    c.showPage()
+
+    start(3)
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(left, top + 25, "2.1 Däck och hjul")
+    c.setFillColorRGB(0.8, 0.9, 0.7)
+    c.rect(left, top - 52, 306, 60, fill=1)
+    c.setFillColorRGB(0, 0, 0)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(left + 6, top - 8, "KOM IHÅG!")
+    c.setFont("Helvetica", 10)
+    lines(
+        top - 22,
+        "Pumpa däcken före varje provtur. Lufttrycket ska",
+        "följa märkningen på däckets sida.",
+        x=left + 6,
+    )
+    table = Table(
+        [
+            ["Däck", "Tryck", "Kontroll"],
+            ["Smalt", "6 bar", "varje vecka"],
+            ["Brett", "3 bar", "varje månad"],
+        ],
+        colWidths=[90, 90, 126],
+    )
+    table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.black)]))
+    table.wrapOn(c, 306, 200)
+    table.drawOn(c, left, top - 150)
+    c.showPage()
+
+    for number in (4, 5):
+        start(number)
+        lines(top, "Använd alltid skyddsglasögon när du slipar eller borrar i metall.")
+        c.showPage()
+    c.save()
+
+
+def swedish_scan(path: Path) -> None:
+    """Pages 2 and 3 of the Swedish fixture as images without a text layer."""
+    source = pymupdf.open(HERE / "swedish.pdf")
+    doc = pymupdf.open()
+    for index in (1, 2):
+        pix = source[index].get_pixmap(dpi=150, colorspace="gray")
+        page = doc.new_page(width=source[index].rect.width, height=source[index].rect.height)
+        page.insert_image(page.rect, stream=pix.tobytes("png"))
+    doc.save(str(path), deflate=True, garbage=3)
+    source.close()
+    doc.close()
+
+
 def main() -> None:
     generators = {
         "sample.pdf": sample,
@@ -272,6 +415,8 @@ def main() -> None:
         "not_a_pdf.pdf": not_a_pdf,
         "encrypted.pdf": encrypted,
         "broken_links.pdf": broken_links,
+        "swedish.pdf": swedish,
+        "swedish_scan.pdf": swedish_scan,  # made from swedish.pdf
     }
     for name, func in generators.items():
         func(HERE / name)

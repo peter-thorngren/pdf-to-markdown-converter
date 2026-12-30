@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from pdfmd.models import Assessment, Issue, Severity
-from pdfmd.quality.detectors import PAGE_DETECTORS, DetectionContext, detect_heading_hierarchy
+from pdfmd.quality.detectors import (
+    PAGE_DETECTORS,
+    DetectionContext,
+    detect_heading_hierarchy,
+    detect_ocr_language,
+)
 from pdfmd.utils.errors import QualityCheckError
 from pdfmd.utils.logging import get_logger
 
@@ -28,6 +33,7 @@ def analyze(ctx: DetectionContext) -> list[Issue]:
                     f"{detector.__name__} failed on page {number}: {exc}"
                 ) from exc
     issues.extend(detect_heading_hierarchy(ctx))
+    issues.extend(detect_ocr_language(ctx))
     return number_issues(issues)
 
 

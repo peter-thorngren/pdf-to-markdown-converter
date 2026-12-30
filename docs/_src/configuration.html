@@ -26,9 +26,10 @@
 <tr><td><code>temp_dir</code></td><td><code>PDFMD_TEMP_DIR</code></td><td>system temp</td><td>Where Drive downloads are stored temporarily.</td></tr>
 <tr><td><code>recursive</code></td><td><code>PDFMD_RECURSIVE</code></td><td><code>false</code></td><td>Include subfolders.</td></tr>
 <tr><td><code>overwrite</code></td><td><code>PDFMD_OVERWRITE</code></td><td><code>false</code></td><td>Replace existing output pairs.</td></tr>
-<tr><td><code>ocr</code></td><td><code>PDFMD_OCR</code></td><td><code>false</code></td><td>Local OCR for image-only pages.</td></tr>
-<tr><td><code>ocr_language</code></td><td><code>PDFMD_OCR_LANGUAGE</code></td><td><code>eng</code></td><td>Tesseract language code(s), e.g. <code>eng+deu</code>.</td></tr>
-<tr><td><code>ocr_dpi</code></td><td><code>PDFMD_OCR_DPI</code></td><td><code>300</code></td><td>Render resolution for OCR (72–600).</td></tr>
+<tr><td><code>ocr</code></td><td><code>PDFMD_OCR</code></td><td><code>false</code></td><td>Local OCR for scanned pages and text in figures.</td></tr>
+<tr><td><code>ocr_language</code></td><td><code>PDFMD_OCR_LANGUAGE</code></td><td><code>auto</code></td><td><code>auto</code> uses the language of the document; or give Tesseract code(s), e.g. <code>swe</code> or <code>eng+deu</code>.</td></tr>
+<tr><td><code>ocr_dpi</code></td><td><code>PDFMD_OCR_DPI</code></td><td><code>300</code></td><td>Render resolution for scanned pages (72–600). Figures are always read at a higher resolution.</td></tr>
+<tr><td><code>tesseract_cmd</code></td><td><code>PDFMD_TESSERACT_CMD</code></td><td>search</td><td>Path of the Tesseract program, if it is not on <code>PATH</code> or in its usual Windows folder. pdfmd runs this program, so only use configuration files that you trust.</td></tr>
 <tr><td><code>retain_downloads</code></td><td><code>PDFMD_RETAIN_DOWNLOADS</code></td><td><code>false</code></td><td>Keep downloaded PDFs in <code>&lt;output&gt;/downloads/</code>.</td></tr>
 <tr><td><code>drive_upload</code></td><td><code>PDFMD_DRIVE_UPLOAD</code></td><td><code>false</code></td><td>Upload converted Markdown and reports to Drive (same as <code>--upload</code>).</td></tr>
 <tr><td><code>drive_output_folder</code></td><td><code>PDFMD_DRIVE_OUTPUT_FOLDER</code></td><td><code>output</code></td><td>Name of the Drive subfolder, next to each PDF, that receives uploads. A plain folder name.</td></tr>
@@ -48,7 +49,7 @@
 <pre><code>output_dir = "/Users/me/Documents/ConvertedPDFs"
 recursive = true
 ocr = true
-ocr_language = "eng"
+ocr_language = "auto"
 write_log_file = true</code></pre>
 
 <h2 id="google-oauth">Google Drive authentication</h2>

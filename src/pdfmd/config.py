@@ -71,8 +71,13 @@ class Settings(BaseSettings):
     recursive: bool = False
     overwrite: bool = False
     ocr: bool = False
-    ocr_language: str = "eng"
+    ocr_language: str = Field(
+        default="auto", description='Tesseract language(s), e.g. "swe", or "auto" to detect'
+    )
     ocr_dpi: int = Field(default=300, ge=72, le=600)
+    tesseract_cmd: Path | None = Field(
+        default=None, description="Tesseract program (default: search PATH and usual folders)"
+    )
     retain_downloads: bool = False
     drive_upload: bool = False
     drive_output_folder: str = Field(
@@ -106,13 +111,13 @@ class Settings(BaseSettings):
             raise ValueError("must be a single, plain directory name")
         return value
 
-    @field_validator("temp_dir", mode="before")
+    @field_validator("temp_dir", "tesseract_cmd", mode="before")
     @classmethod
     def _blank_is_default(cls, value: Any) -> Any:
         """``PDFMD_TEMP_DIR=`` means "system temp", not the current directory."""
         return None if isinstance(value, str) and not value.strip() else value
 
-    @field_validator("output_dir", "temp_dir", "credentials_file", "token_file")
+    @field_validator("output_dir", "temp_dir", "tesseract_cmd", "credentials_file", "token_file")
     @classmethod
     def _expand_home(cls, value: Path | None) -> Path | None:
         return value.expanduser() if value is not None else None

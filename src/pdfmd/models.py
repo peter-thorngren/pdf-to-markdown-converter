@@ -103,6 +103,7 @@ class PageAnalysis(BaseModel):
     drawing_count: int = 0
     link_uris: list[str] = Field(default_factory=list)
     is_scanned: bool = False
+    is_garbled: bool = False  # the text layer exists but cannot be decoded
     is_empty: bool = False
     column_count: int = 1
     rotation: int = 0  # recorded before extraction: PyMuPDF4LLM resets it in memory
@@ -116,6 +117,9 @@ class PageResult(BaseModel):
     method: ExtractionMethod
     word_coverage: float = 1.0
     ocr_confidence: float | None = None
+    figure_count: int = 0  # figures that OCR examined
+    figures_with_text: int = 0
+    figure_confidence: float | None = None
 
 
 class ConversionResult(BaseModel):
@@ -131,6 +135,7 @@ class ConversionResult(BaseModel):
     ocr_requested: bool
     ocr_used: bool
     ocr_available: bool
+    ocr_language: str | None = None
     assessment: Assessment
     outcome: OutcomeKind
     title: str | None = None

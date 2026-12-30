@@ -37,6 +37,7 @@ from rich.table import Table
 from pdfmd import __version__
 from pdfmd.config import Settings, load_settings
 from pdfmd.conversion.engine import ConversionOptions
+from pdfmd.conversion.ocr import configure as configure_ocr
 from pdfmd.models import BatchSummary, DocumentResult, OutcomeKind, SourceDocument
 from pdfmd.output.directories import OutputLayout
 from pdfmd.pipeline import (
@@ -90,7 +91,14 @@ OverwriteOpt = Annotated[
     bool | None, typer.Option("--overwrite/--no-overwrite", help="Replace existing output files.")
 ]
 OcrOpt = Annotated[
-    bool | None, typer.Option("--ocr/--no-ocr", help="Run local OCR on image-only pages.")
+    bool | None,
+    typer.Option("--ocr/--no-ocr", help="Read scanned pages and text in figures with local OCR."),
+]
+OcrLangOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--ocr-language", help="Tesseract language(s), e.g. swe or swe+eng (default: auto)."
+    ),
 ]
 RecursiveOpt = Annotated[
     bool | None, typer.Option("--recursive/--no-recursive", "-r", help="Include subfolders.")
@@ -201,6 +209,7 @@ def _run_batch(
         settings.manifests_subdir,
         settings.logs_subdir,
     )
+    configure_ocr(settings.tesseract_cmd)
     options = BatchOptions(
         overwrite=settings.overwrite,
         dry_run=dry_run,
@@ -385,6 +394,7 @@ def convert_file(
     output: OutputOpt = None,
     overwrite: OverwriteOpt = None,
     ocr: OcrOpt = None,
+    ocr_language: OcrLangOpt = None,
     recursive: RecursiveOpt = None,
     dry_run: DryRunOpt = False,
     verbose: VerboseOpt = False,
@@ -393,7 +403,12 @@ def convert_file(
     """Convert a PDF already on this computer. No Google Drive authentication is needed."""
     try:
         settings = _settings(
-            verbose, output_dir=output, overwrite=overwrite, ocr=ocr, recursive=recursive
+            verbose,
+            output_dir=output,
+            overwrite=overwrite,
+            ocr=ocr,
+            ocr_language=ocr_language,
+            recursive=recursive,
         )
         sources = _local_sources(input_path, settings.recursive)
         if not sources:
@@ -413,6 +428,7 @@ def convert(
     recursive: RecursiveOpt = None,
     overwrite: OverwriteOpt = None,
     ocr: OcrOpt = None,
+    ocr_language: OcrLangOpt = None,
     keep_pdfs: Annotated[
         bool | None,
         typer.Option(
@@ -442,6 +458,7 @@ def convert(
             output_dir=output,
             overwrite=overwrite,
             ocr=ocr,
+            ocr_language=ocr_language,
             recursive=recursive,
             retain_downloads=keep_pdfs,
             drive_upload=upload,

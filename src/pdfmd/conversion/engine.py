@@ -7,6 +7,7 @@ This module is purely local: it reads a PDF from disk and returns a
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,14 +16,18 @@ from typing import Any
 import pymupdf
 
 from pdfmd.conversion import markdown as mdutil
+from pdfmd.conversion.cleanup import DocumentText, repair, without_running_lines
 from pdfmd.conversion.extractor import (
+    FIGURE_MARK_RE,
     SecondaryExtractor,
     column_order_score,
     examine_document,
     extract_legacy_page,
     extract_primary,
 )
-from pdfmd.conversion.ocr import ocr_page, ocr_status
+from pdfmd.conversion.ocr import Box, OcrResult, ocr_status
+from pdfmd.conversion.ocr_jobs import DocumentOcr, run_ocr
+from pdfmd.conversion.ocr_layout import body_size, figure_to_markdown, page_to_markdown
 from pdfmd.models import (
     Assessment,
     ConversionResult,
@@ -40,6 +45,7 @@ from pdfmd.utils.text import coverage, strip_markdown, words
 log = get_logger("engine")
 
 OCR_MARKER = "<!-- pdfmd: text below produced by local OCR (Tesseract, mean confidence {conf:.1f}%); verify against the original -->"
+FIGURE_MARKER = "<!-- pdfmd: text in the figure, read by local OCR (Tesseract, mean confidence {conf:.1f}%); verify against the original -->"
 SECONDARY_MARKER = "<!-- pdfmd: text below recovered with secondary extraction (pdfplumber); structure not preserved -->"
 
 TEXT_LAYER_MARKER = "<!-- pdfmd: text below recovered from the PDF text layer (PyMuPDF); structure not preserved -->"
@@ -48,7 +54,7 @@ TEXT_LAYER_MARKER = "<!-- pdfmd: text below recovered from the PDF text layer (P
 @dataclass(frozen=True)
 class ConversionOptions:
     ocr: bool = False
-    ocr_language: str = "eng"
+    ocr_language: str = "auto"
     ocr_dpi: int = 300
     include_headers_footers: bool = True
     page_markers: bool = True
@@ -105,6 +111,25 @@ def _text_layer(page: Any) -> str:
     return "\n\n".join(b.strip() for b in blocks if b.strip())
 
 
+def _ocr_markdown(result: OcrResult, body: float, hyphenated: set[str]) -> str:
+    text = page_to_markdown(result, body, hyphenated)
+    if not text:  # no positions: plain paragraphs
+        text = mdutil.plain_text_to_markdown(result.text)
+    return OCR_MARKER.format(conf=result.mean_confidence) + "\n\n" + mdutil.postprocess(text)
+
+
+def _insert_figures(md: str, figures: dict[int, OcrResult], hyphenated: set[str]) -> str:
+    """Replace the figure tokens by the text that OCR read in each figure."""
+    texts = {
+        i: FIGURE_MARKER.format(conf=r.mean_confidence) + "\n\n" + figure_to_markdown(r, hyphenated)
+        for i, r in figures.items()
+    }
+    md = FIGURE_MARK_RE.sub(lambda m: texts.pop(int(m[1]), ""), md)
+    # A page that was recovered with another engine has no tokens.
+    md = "\n\n".join([md, *texts.values()])
+    return re.sub(r"\n{3,}", "\n\n", md).strip()
+
+
 def _convert(
     doc: Any, secondary: SecondaryExtractor, opts: ConversionOptions, name: str, started: float
 ) -> ConversionResult:
@@ -121,13 +146,42 @@ def _convert(
     # Step 3: Extract (primary)
     page_errors: dict[int, str] = {}
     recovery: dict[int, RecoveryStatus] = {}
+    figure_areas: dict[int, list[Box]] = {}
     try:
-        primary = extract_primary(doc, include_headers_footers=opts.include_headers_footers)
+        primary = extract_primary(
+            doc, include_headers_footers=opts.include_headers_footers, figures=figure_areas
+        )
     except Exception as exc:
         log.warning("Primary engine failed for %s: %s; falling back to pdfplumber", name, exc)
         primary = {}
         for n in range(1, page_count + 1):
             page_errors[n] = f"primary engine (PyMuPDF4LLM) failed: {type(exc).__name__}: {exc}"
+
+    document = DocumentText.build(exam.page_texts)
+
+    def clean(raw: str, number: int) -> str:
+        repaired = repair(
+            mdutil.postprocess(raw),
+            document,
+            number,
+            keep_running=opts.include_headers_footers,
+        )
+        return mdutil.postprocess(repaired)
+
+    # OCR (explicitly requested, local only): pages without usable text, and figures
+    ocr = DocumentOcr()
+    if ocr_ok:
+        ocr = run_ocr(
+            doc,
+            exam,
+            pages=[a.number for a in exam.analyses if a.is_scanned or a.is_garbled],
+            figures=figure_areas,
+            language=opts.ocr_language,
+            dpi=opts.ocr_dpi,
+        )
+        page_errors.update(ocr.errors)
+        recovery.update(dict.fromkeys(ocr.errors, RecoveryStatus.FAILED))
+    ocr_body = body_size(list(ocr.pages.values()))
 
     pages: dict[int, PageResult] = {}
     restored_links: dict[int, list[str]] = {}
@@ -135,28 +189,20 @@ def _convert(
     order_recovered: set[int] = set()
     for analysis in exam.analyses:
         n = analysis.number
-        md = mdutil.postprocess(primary.get(n, ""))
+        md = clean(primary.get(n, ""), n)
         method = ExtractionMethod.PRIMARY if n in primary else ExtractionMethod.NONE
         ocr_conf: float | None = None
 
-        # OCR for image-only pages (explicitly requested, local only)
-        if analysis.is_scanned and opts.ocr and ocr_ok:
-            try:
-                res = ocr_page(doc[n - 1], dpi=opts.ocr_dpi, language=opts.ocr_language)
-                if res.text.strip():
-                    md = (
-                        OCR_MARKER.format(conf=res.mean_confidence)
-                        + "\n\n"
-                        + mdutil.plain_text_to_markdown(res.text)
-                    )
-                    method, ocr_conf = ExtractionMethod.OCR, res.mean_confidence
-                    low_conf[n] = res.low_confidence_words
-            except Exception as exc:
-                page_errors[n] = f"OCR failed: {type(exc).__name__}: {exc}"
-                recovery[n] = RecoveryStatus.FAILED
+        read = ocr.pages.get(n)
+        if read is not None and read.text.strip():
+            md = _ocr_markdown(read, ocr_body, document.hyphenated)
+            method, ocr_conf = ExtractionMethod.OCR, read.mean_confidence
+            low_conf[n] = read.low_confidence_words
 
         # Step 4/5: Validate and recover
         native = words(analysis.native_text)
+        if not opts.include_headers_footers and n in document.pages:
+            native = words(without_running_lines(document.pages[n], document.running))
         cov = coverage(native, words(strip_markdown(md))) if method != ExtractionMethod.OCR else 1.0
         if method != ExtractionMethod.OCR and len(native) >= 5 and cov < COVERAGE_WARNING:
             alt_text = secondary.page_text(n)
@@ -195,7 +241,7 @@ def _convert(
             in_order, located = column_order_score(blocks, md)
             if located and in_order < located:
                 try:
-                    legacy = mdutil.postprocess(extract_legacy_page(doc, n) or "")
+                    legacy = clean(extract_legacy_page(doc, n) or "", n)
                 except Exception as exc:
                     log.debug("Legacy extraction failed on page %d: %s", n, exc)
                     legacy = ""
@@ -211,12 +257,25 @@ def _convert(
         md, restored, _unresolved = mdutil.restore_links(md, exam.link_anchors.get(n, []))
         if restored:
             restored_links[n] = restored
+        found = {i: r for (page, i), r in ocr.figures.items() if page == n}
+        md = _insert_figures(md, found, document.hyphenated)
+        examined = n not in ocr.errors and not analysis.rotation and method != ExtractionMethod.OCR
+        read_words = sum(r.word_count for r in found.values())
+        for r in found.values():
+            low_conf.setdefault(n, []).extend(r.low_confidence_words)
         pages[n] = PageResult(
             number=n,
             markdown=md,
             method=method,
             word_coverage=round(cov, 3),
             ocr_confidence=ocr_conf,
+            figure_count=len(figure_areas.get(n, [])) if ocr_ok and examined else 0,
+            figures_with_text=len(found),
+            figure_confidence=(
+                round(sum(r.mean_confidence * r.word_count for r in found.values()) / read_words, 1)
+                if read_words
+                else None
+            ),
         )
 
     # Step 6 (assessment part): quality analysis
@@ -231,6 +290,8 @@ def _convert(
         low_confidence_words=low_conf,
         page_errors=page_errors,
         order_recovered=order_recovered,
+        ocr_language=ocr.language,
+        missing_ocr_languages=ocr.missing_languages,
     )
     issues = analyze(ctx)
     assessment = classify(issues)
@@ -246,10 +307,10 @@ def _convert(
     else:
         outcome = OutcomeKind.COMPLETE
 
-    methods: list[ExtractionMethod] = sorted(
-        {p.method for p in pages.values() if p.method != ExtractionMethod.NONE},
-        key=list(ExtractionMethod).index,
-    )
+    used = {p.method for p in pages.values() if p.method != ExtractionMethod.NONE}
+    if ocr.figures:
+        used.add(ExtractionMethod.OCR)
+    methods: list[ExtractionMethod] = sorted(used, key=list(ExtractionMethod).index)
     title = mdutil.clean_title(exam.title)
     if not title:
         heads = mdutil.heading_lines(body)
@@ -263,7 +324,8 @@ def _convert(
         issues=issues,
         methods=methods,
         ocr_requested=opts.ocr,
-        ocr_used=any(p.method == ExtractionMethod.OCR for p in pages.values()),
+        ocr_used=ExtractionMethod.OCR in used,
+        ocr_language=ocr.language,
         ocr_available=ocr_ok,
         assessment=assessment,
         outcome=outcome,

@@ -101,6 +101,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
   "ocr: requires the Tesseract OCR engine",
+  "ocr_swe: requires the Swedish Tesseract language data",
   "network: requires network access (never run by default)",
 ]
 filterwarnings = ["ignore::DeprecationWarning:pdfminer.*", "ignore::DeprecationWarning:pymupdf.*"]

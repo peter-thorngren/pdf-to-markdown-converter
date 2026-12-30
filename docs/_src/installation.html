@@ -6,7 +6,7 @@
 <tbody>
 <tr><td>Python 3.12 or newer</td><td>Yes</td><td>Check with <code>python --version</code>.</td></tr>
 <tr><td>PyMuPDF, PyMuPDF4LLM, pdfplumber, Typer, Rich, Pydantic, Google API client</td><td>Yes</td><td>Installed automatically by pip.</td></tr>
-<tr><td>Tesseract OCR engine</td><td>Optional</td><td>Only needed for <code>--ocr</code> on scanned pages.</td></tr>
+<tr><td>Tesseract OCR engine</td><td>Optional</td><td>Only needed for <code>--ocr</code> (scanned pages and text in figures). Version 5 or newer gives the best result.</td></tr>
 <tr><td>Google Cloud OAuth client</td><td>Optional</td><td>Only needed for Google Drive folders. See <a href="configuration.html#google-oauth">Configuration</a>.</td></tr>
 </tbody>
 </table>
@@ -24,16 +24,17 @@ pdfmd version</code></pre>
 
 <h2>Install Tesseract (optional, for OCR)</h2>
 <table>
-<thead><tr><th>Platform</th><th>Command</th></tr></thead>
+<thead><tr><th>Platform</th><th>Tesseract</th><th>Swedish language data</th></tr></thead>
 <tbody>
-<tr><td>Ubuntu / Debian</td><td><code>sudo apt-get install tesseract-ocr</code></td></tr>
-<tr><td>Fedora</td><td><code>sudo dnf install tesseract</code></td></tr>
-<tr><td>macOS (Homebrew)</td><td><code>brew install tesseract</code></td></tr>
-<tr><td>Windows</td><td>Install the UB Mannheim Tesseract build and add its folder to <code>PATH</code>.</td></tr>
+<tr><td>Ubuntu / Debian</td><td><code>sudo apt-get install tesseract-ocr</code></td><td><code>sudo apt-get install tesseract-ocr-swe</code></td></tr>
+<tr><td>Fedora</td><td><code>sudo dnf install tesseract</code></td><td><code>sudo dnf install tesseract-langpack-swe</code></td></tr>
+<tr><td>macOS (Homebrew)</td><td><code>brew install tesseract</code></td><td><code>brew install tesseract-lang</code> (all languages)</td></tr>
+<tr><td>Windows</td><td>Run the installer from <a href="https://github.com/UB-Mannheim/tesseract/wiki">UB Mannheim</a>. pdfmd finds the usual installation folders, so changing <code>PATH</code> is not needed.</td><td>Select Swedish under the additional language data in the installer, or save <a href="https://github.com/tesseract-ocr/tessdata_fast/blob/main/swe.traineddata"><code>swe.traineddata</code></a> in the <code>tessdata</code> folder of Tesseract.</td></tr>
 </tbody>
 </table>
-<p>Additional languages: install the matching language pack (for example <code>tesseract-ocr-deu</code>) and set
-<code>ocr_language = "deu"</code> (or <code>"eng+deu"</code>).</p>
+<p>Install the language data for every language your documents use. With only English data, letters such as å, ä and ö
+are misread. pdfmd picks the language of each document by itself; <code>pdfmd health</code> lists what is installed. If
+Tesseract is in an unusual folder, set <code>tesseract_cmd</code> in the <a href="configuration.html">configuration</a>.</p>
 
 <h2>Verify the installation</h2>
 <pre><code>pdfmd health

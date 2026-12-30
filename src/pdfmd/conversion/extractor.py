@@ -18,9 +18,11 @@ from typing import Any, NamedTuple
 
 import pymupdf
 
+from pdfmd.conversion.cleanup import PageText, Word
+from pdfmd.conversion.ocr import Box
 from pdfmd.models import PageAnalysis
 from pdfmd.utils.logging import get_logger
-from pdfmd.utils.text import words
+from pdfmd.utils.text import corrupted_char_count, words
 
 log = get_logger("extract")
 
@@ -31,7 +33,7 @@ MATH_FONT_RE = re.compile(
     r"txsy|pxsy|LMMath|LatinModernMath)",
     re.I,
 )
-BULLET_CHARS = set("•◦▪▫■□●○‣⁃∙·➢➤►▶✓✔-–")
+BULLET_CHARS = set("•◦▪▫■□●○‣⁃∙·➢➤►▶✓✔-–−")
 MATH_CHARS = set("∑∫∮√∞∂∇≤≥≠≈≡±∓×÷∈∉⊂⊃⊆⊇∪∩∀∃∄∝⊕⊗⇒⇔→←↔∧∨¬ℝℕℤℚℂ∅⌈⌉⌊⌋")
 FOOTNOTE_START_RE = re.compile(r"^\s*([0-9]{1,3}|[¹²³⁴⁵⁶⁷⁸⁹⁰]+|\*|†|‡)\s*\S")
 
@@ -82,7 +84,30 @@ class ExaminationResult:
     footnote_candidates: dict[int, list[str]] = field(default_factory=dict)
     link_anchors: dict[int, list[LinkAnchor]] = field(default_factory=dict)
     column_blocks: dict[int, list[tuple[int, str]]] = field(default_factory=dict)
+    page_texts: dict[int, PageText] = field(default_factory=dict)
+    language: str | None = None
     title: str | None = None
+
+
+def _document_language(doc: Any) -> str | None:
+    """Language declared in the PDF catalogue, such as ``sv-SE``."""
+    try:
+        kind, value = doc.xref_get_key(doc.pdf_catalog(), "Lang")
+    except Exception:  # pragma: no cover - damaged catalogue
+        return None
+    return value if kind == "string" and value else None
+
+
+def _has_highlight(page: Any, drawings: list[Any]) -> bool:
+    """Marker-pen highlighting: an annotation, or a coloured strip of line height."""
+    if any(annot.type[0] == pymupdf.PDF_ANNOT_HIGHLIGHT for annot in page.annots() or []):
+        return True
+    for drawing in drawings:
+        fill = drawing.get("fill")
+        rect = drawing["rect"]
+        if fill and max(fill) - min(fill) > 0.35 and max(fill) > 0.85 and 5 < rect.height < 24:
+            return True
+    return False
 
 
 def _image_coverage(page: Any) -> tuple[int, float]:
@@ -149,6 +174,7 @@ def examine_document(doc: Any) -> ExaminationResult:
     size_weights: Counter[float] = Counter()
     link_anchors: dict[int, list[LinkAnchor]] = {}
     column_blocks: dict[int, list[tuple[int, str]]] = {}
+    page_texts: dict[int, PageText] = {}
 
     for index, page in enumerate(doc):
         number = index + 1
@@ -156,9 +182,15 @@ def examine_document(doc: Any) -> ExaminationResult:
         word_list = words(text)
         image_count, coverage = _image_coverage(page)
         try:
-            drawing_count = len(page.get_drawings())
+            drawings = page.get_drawings()
         except Exception:  # pragma: no cover - defensive, malformed content streams
-            drawing_count = 0
+            drawings = []
+        drawing_count = len(drawings)
+        page_texts[number] = PageText(
+            text,
+            [Word(*w[:5]) for w in page.get_text("words")] if not page.rotation else [],
+            _has_highlight(page, drawings),
+        )
         anchors = _link_anchors(page)
         link_anchors[number] = anchors
         fonts = sorted({f[3] for f in page.get_fonts()})
@@ -171,7 +203,11 @@ def examine_document(doc: Any) -> ExaminationResult:
         for ln in lines:
             size_weights[round(ln.size, 1)] += len(ln.text)
 
-        is_scanned = len(word_list) < 5 and coverage >= 0.5
+        # A few words on a full-page image are a stamp or page number on a scan. A few
+        # words beside a smaller image are a cover or a figure page with its own text.
+        is_scanned = coverage >= 0.5 and (
+            not word_list or (len(word_list) < 5 and coverage >= 0.85)
+        )
         analyses.append(
             PageAnalysis(
                 number=number,
@@ -183,6 +219,8 @@ def examine_document(doc: Any) -> ExaminationResult:
                 drawing_count=drawing_count,
                 link_uris=[a.uri for a in anchors],
                 is_scanned=is_scanned,
+                is_garbled=len(word_list) >= 5
+                and corrupted_char_count(text) > GARBLED_SHARE * len(text.strip()),
                 is_empty=not text.strip() and image_count == 0 and drawing_count == 0,
                 column_count=columns,
                 rotation=page.rotation,
@@ -230,12 +268,56 @@ def examine_document(doc: Any) -> ExaminationResult:
         footnote_candidates=footnotes,
         link_anchors=link_anchors,
         column_blocks=column_blocks,
+        page_texts=page_texts,
+        language=_document_language(doc),
         title=meta_title.strip() if isinstance(meta_title, str) and meta_title.strip() else None,
     )
 
 
-def extract_primary(doc: Any, *, include_headers_footers: bool = True) -> dict[int, str]:
+FIGURE_MARK = "<!-- pdfmd:figure {i} -->"
+FIGURE_MARK_RE = re.compile(r"<!-- pdfmd:figure (\d+) -->")
+GARBLED_SHARE = 0.05
+_MIN_FIGURE = (36.0, 9.0)  # points; smaller images are icons and rules
+
+
+def _mark_figures(page: Any, chunk: dict[str, Any], text: str) -> tuple[str, list[Box]]:
+    """Put a token at the place of every figure and return the figure areas.
+
+    Figures are the picture regions of the layout analysis plus images that it
+    did not report, for example those inside table cells.
+    """
+    boxes = [
+        (Box(*b["bbox"]), tuple(b["pos"]), b["class"])
+        for b in chunk.get("page_boxes") or []
+        if b.get("bbox") and b.get("pos")
+    ]
+    marks = [(area, pos[1]) for area, pos, kind in boxes if kind == "picture"]
+    for info in page.get_image_info():
+        area = Box(*(pymupdf.Rect(info["bbox"]) & page.rect))
+        if any(area.overlap(known) > 0.5 for known, _ in marks):
+            continue
+        above = [pos[1] for box, pos, _ in boxes if box.y0 <= area.y0]
+        marks.append((area, max(above, default=0)))
+    marks = [
+        (area, at)
+        for area, at in marks
+        if area.x1 - area.x0 >= _MIN_FIGURE[0] and area.y1 - area.y0 >= _MIN_FIGURE[1]
+    ]
+    for i, (_, at) in sorted(enumerate(marks), key=lambda m: (m[1][1], m[0]), reverse=True):
+        text = f"{text[:at]}\n\n{FIGURE_MARK.format(i=i)}\n\n{text[at:]}"
+    return text, [area for area, _ in marks]
+
+
+def extract_primary(
+    doc: Any,
+    *,
+    include_headers_footers: bool = True,
+    figures: dict[int, list[Box]] | None = None,
+) -> dict[int, str]:
     """Run PyMuPDF4LLM and return ``{page_number: markdown}`` (1-based).
+
+    When ``figures`` is given it receives the figure areas of every page, and the
+    Markdown contains a ``FIGURE_MARK`` where each figure belongs.
 
     OCR inside PyMuPDF4LLM is disabled: OCR is handled explicitly by
     :mod:`pdfmd.conversion.ocr` so that OCR text can be labelled and scored.
@@ -258,6 +340,8 @@ def extract_primary(doc: Any, *, include_headers_footers: bool = True) -> dict[i
         meta = chunk.get("metadata", {}) if isinstance(chunk, dict) else {}
         number = int(meta.get("page_number") or meta.get("page") or position)
         text = chunk.get("text", "") if isinstance(chunk, dict) else str(chunk)
+        if figures is not None and isinstance(chunk, dict) and number not in figures:
+            text, figures[number] = _mark_figures(doc[number - 1], chunk, text)
         result[number] = result.get(number, "") + text
     return result
 
@@ -299,7 +383,9 @@ def column_order_score(blocks: list[tuple[int, str]], markdown: str) -> tuple[in
     """
     from pdfmd.utils.text import strip_markdown
 
-    md_text = " ".join(words(strip_markdown(markdown)))
+    # Tables are written row by row, whatever the columns of the page are.
+    prose = "\n".join(ln for ln in markdown.splitlines() if not ln.lstrip().startswith("|"))
+    md_text = " ".join(words(strip_markdown(prose)))
     positions: list[int] = []
     for _, text in blocks:
         probe = " ".join(words(text)[:8])

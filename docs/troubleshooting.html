@@ -100,7 +100,9 @@ newly downloaded Desktop client before logging in again.</p>
 <tr><td>… is encrypted and requires a password</td><td>Save an unprotected copy and convert that.</td></tr>
 <tr><td>Malformed PDF / contains no pages / not a PDF file</td><td>The file is damaged or mislabelled. Open it in a viewer and "print to PDF" to repair.</td></tr>
 <tr><td>Scanned page (critical)</td><td>Install Tesseract and re-run with <code>--ocr --overwrite</code>.</td></tr>
-<tr><td>OCR engine unavailable</td><td>Install Tesseract and <code>pip install -e ".[ocr]"</code>; check <code>pdfmd capabilities</code>.</td></tr>
+<tr><td>OCR engine unavailable</td><td>Install Tesseract and <code>pip install -e ".[ocr]"</code>; check <code>pdfmd health</code>. If Tesseract is in an unusual folder, set <code>tesseract_cmd</code>.</td></tr>
+<tr><td>OCR misreads å, ä and ö, or reports missing language data</td><td>Install the language data (<a href="installation.html">Installation</a>) and run again with <code>--overwrite</code>.</td></tr>
+<tr><td>OCR picks the wrong language</td><td>Set it: <code>--ocr-language swe</code>.</td></tr>
 <tr><td>Tables flattened</td><td>Copy the suggested Markdown table from the report.</td></tr>
 <tr><td>Columns interleaved</td><td>Usually recovered automatically; otherwise re-order paragraphs as the report describes.</td></tr>
 </tbody>
