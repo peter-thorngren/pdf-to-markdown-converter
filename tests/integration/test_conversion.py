@@ -336,7 +336,8 @@ def test_heading_detection(monkeypatch: pytest.MonkeyPatch) -> None:
     heads = [
         i for i in result.issues if i.category == IssueCategory.INCORRECT_HEADINGS and i.page == 1
     ]
-    assert heads and "Introduction" in (heads[0].original_excerpt or "")
+    assert heads and "Key Features" in (heads[0].original_excerpt or "")
+    assert "# 1. Introduction" in result.markdown  # very large print is restored
 
 
 def test_special_character_corruption(monkeypatch: pytest.MonkeyPatch) -> None:

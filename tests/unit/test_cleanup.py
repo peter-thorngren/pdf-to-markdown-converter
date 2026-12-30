@@ -62,6 +62,15 @@ def test_hyphenated_words_ignores_words_divided_at_line_ends() -> None:
     assert hyphenated_words(["Skicka e-post till verk-\nstaden"]) == {"e-post"}
 
 
+def test_triple_letters_are_reduced_when_the_document_does() -> None:
+    known = hyphenated_words(["Reglerna ska tillämpas av alla"])
+    assert "tillämpas" in known
+    assert join_hyphen("till", "lämpas,", known) == "tillämpas,"
+    assert join_hyphen("till", "lämpas") == "tilllämpas"
+    text = page("Reglerna ska till-", "lämpas av alla")
+    assert fix_hyphens("Reglerna ska till-lämpas", text, known) == "Reglerna ska tillämpas"
+
+
 def test_fix_hyphens_uses_the_line_ends_of_the_page() -> None:
     source = page("Byt fram-", "och bakhjul. Prova ABS-", "broms i verkstads-", "lokalen.")
     md = "Byt framoch bakhjul. Prova ABSbroms i verkstads-lokalen."

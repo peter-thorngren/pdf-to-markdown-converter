@@ -33,9 +33,12 @@ the conversion, quality and local-output modules never import Drive or Google li
 │   ├── engine.py       Per-document pipeline (examine, extract, validate, recover, assess)
 │   ├── extractor.py    PyMuPDF examination, PyMuPDF4LLM primary, legacy column mode, pdfplumber secondary
 │   ├── cleanup.py      Repairs checked against the text layer: hyphens, lists, contents pages, cells, running headers
+│   ├── markup.py       Repairs of bold text, headings, table headers and flattened columns
+│   ├── fonts.py        Missing letters of ligatures (after, not afer), in memory only
 │   ├── ocr.py          Local Tesseract: finding it, language choice, pages, figures, word confidence
-│   ├── ocr_jobs.py     Which pages and figures to read; runs Tesseract processes in parallel
-│   ├── ocr_layout.py   Recognised lines to Markdown: headings, lists, simple tables, contents
+│   ├── ocr_image.py    What a page image shows besides characters: ruled tables, pictures, bullets, bold print
+│   ├── ocr_jobs.py     Which pages, figures and lines to read; runs Tesseract processes in parallel
+│   ├── ocr_layout.py   Recognised lines to Markdown: headings, lists, tables, contents, running headers
 │   └── markdown.py     Post-processing, link restoration, tables, front matter
 ├── quality/
 │   ├── detectors.py    Individual issue detectors

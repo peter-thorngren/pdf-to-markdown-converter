@@ -36,6 +36,11 @@ MATH_FONT_RE = re.compile(
 )
 BULLET_CHARS = set("•◦▪▫■□●○‣⁃∙·➢➤►▶✓✔-–−")
 MATH_CHARS = set("∑∫∮√∞∂∇≤≥≠≈≡±∓×÷∈∉⊂⊃⊆⊇∪∩∀∃∄∝⊕⊗⇒⇔→←↔∧∨¬ℝℕℤℚℂ∅⌈⌉⌊⌋")
+BARCODE_FONT_RE = re.compile(r"barcode|3of9|code\s?(?:39|128)|ean-?13", re.I)
+# "Table 3: Parts", "Bild 2.1", "Abb. 4": a caption is not a heading.
+CAPTION_RE = re.compile(
+    r"\s*(?:table|figure|fig\.|tabell|bild|figur|tabelle|abbildung|abb\.)\s*\d", re.I
+)
 FOOTNOTE_START_RE = re.compile(r"^\s*([0-9]{1,3}|[¹²³⁴⁵⁶⁷⁸⁹⁰]+|\*|†|‡)\s*\S")
 
 
@@ -47,6 +52,7 @@ class LineInfo:
     y0: float
     y1: float
     block_line_count: int
+    barcode: bool = False
 
 
 class LinkAnchor(NamedTuple):
@@ -164,7 +170,15 @@ def _lines(page: Any) -> list[LineInfo]:
                 (s.get("flags", 0) & 16) or "bold" in s.get("font", "").lower() for s in spans
             )
             out.append(
-                LineInfo(text, size, bool(bold), line["bbox"][1], line["bbox"][3], len(lines))
+                LineInfo(
+                    text,
+                    size,
+                    bool(bold),
+                    line["bbox"][1],
+                    line["bbox"][3],
+                    len(lines),
+                    all(BARCODE_FONT_RE.search(s.get("font", "")) for s in spans),
+                )
             )
     return out
 
@@ -235,6 +249,12 @@ def examine_document(doc: Any) -> ExaminationResult:
     footnotes: dict[int, list[str]] = {}
     for number, lines in page_lines.items():
         page_height = doc[number - 1].rect.height
+        page_texts[number].bold_lines = [ln.text for ln in lines if ln.bold]
+        page_texts[number].titles = [
+            ln.text
+            for ln in lines
+            if ln.size >= 1.5 * body and sum(c.isalpha() for c in ln.text) >= 3 and not ln.barcode
+        ]
         cands: list[str] = []
         notes: list[str] = []
         for ln in lines:
@@ -243,9 +263,17 @@ def examine_document(doc: Any) -> ExaminationResult:
             if (
                 letters >= 2
                 and n_words <= 15
+                and not ln.barcode
+                and not CAPTION_RE.match(ln.text)
+                and not (n_words >= 5 and ln.text.endswith("."))
                 and (
                     ln.size >= body * 1.15
-                    or (ln.bold and ln.block_line_count == 1 and ln.size >= body)
+                    or (
+                        ln.bold
+                        and ln.block_line_count == 1
+                        and ln.size >= body
+                        and not ln.text.endswith((".", "!", ";", ","))
+                    )
                 )
             ):
                 cands.append(ln.text)

@@ -13,7 +13,9 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
+
+import pymupdf
 
 from pdfmd.conversion.extractor import ExaminationResult
 from pdfmd.conversion.ocr import (
@@ -25,15 +27,24 @@ from pdfmd.conversion.ocr import (
     installed_languages,
     probe_language,
     recognise_figure,
+    recognise_line,
     recognise_page,
     render,
 )
 from pdfmd.utils.logging import get_logger
-from pdfmd.utils.text import words
+from pdfmd.utils.text import corrupted_char_count, words
 
 log = get_logger("ocr")
 
 MAX_WORKERS = 4
+
+
+class UndecodableLine(NamedTuple):
+    """A printed line whose font does not say which characters it shows."""
+
+    converted: str  # as in the engine's output, mostly U+FFFD
+    native: str  # as in the page's text layer, wrong characters
+    box: Box
 
 
 @dataclass
@@ -44,6 +55,7 @@ class DocumentOcr:
     missing_languages: tuple[str, ...] = ()
     pages: dict[int, OcrResult] = field(default_factory=dict)
     figures: dict[tuple[int, int], OcrResult] = field(default_factory=dict)
+    lines: dict[int, list[tuple[UndecodableLine, str]]] = field(default_factory=dict)
     errors: dict[int, str] = field(default_factory=dict)
 
 
@@ -68,16 +80,38 @@ def _in_parallel[K, T](
             yield finish(*waiting.popleft())
 
 
+def _undecodable_lines(page: Any) -> list[UndecodableLine]:
+    def lines(flags: int) -> list[tuple[str, tuple[float, float, float, float]]]:
+        blocks = page.get_text("dict", flags=flags)["blocks"]
+        return [
+            ("".join(span["text"] for span in line["spans"]).strip(), line["bbox"])
+            for block in blocks
+            for line in block.get("lines", [])
+        ]
+
+    flags = pymupdf.TEXTFLAGS_TEXT & ~pymupdf.TEXT_CID_FOR_UNKNOWN_UNICODE
+    native = {box: text for text, box in lines(pymupdf.TEXTFLAGS_TEXT)}
+    return [
+        UndecodableLine(text, native.get(box, ""), Box(box[0], box[1] - 1, box[2], box[3] + 1))
+        for text, box in lines(flags)
+        if len(text) >= 3 and corrupted_char_count(text) > 0.5 * len(text)
+    ]
+
+
 def run_ocr(
     doc: Any,
     exam: ExaminationResult,
     *,
     pages: Sequence[int],
     figures: dict[int, list[Box]],
+    undecodable: Sequence[int] = (),
     language: str,
     dpi: int,
 ) -> DocumentOcr:
-    """Read whole ``pages`` and the ``figures`` on the other pages."""
+    """Read whole ``pages`` and, on the other pages, the ``figures``.
+
+    ``undecodable`` lists pages with lines whose characters the engine could not tell.
+    """
     result = DocumentOcr()
     figure_jobs = [
         (n, i, box)
@@ -86,7 +120,13 @@ def run_ocr(
         if n not in pages and not exam.analyses[n - 1].rotation
         for i, box in enumerate(boxes)
     ]
-    if not pages and not figure_jobs:
+    line_jobs = [
+        (n, line)
+        for n in undecodable
+        if n not in pages and not exam.analyses[n - 1].rotation
+        for line in _undecodable_lines(doc[n - 1])
+    ]
+    if not pages and not figure_jobs and not line_jobs:
         return result
 
     def page_image(number: int) -> OcrImage:
@@ -132,4 +172,12 @@ def run_ocr(
             result.pages[n] = outcome
         elif outcome.word_count:
             result.figures[n, index] = outcome
+    for n, line in line_jobs:
+        try:
+            text = recognise_line(render(doc[n - 1], dpi=FIGURE_DPI, clip=line.box), language=code)
+        except Exception as exc:
+            log.warning("A line on page %d could not be read: %s", n, exc)
+            continue
+        if text:
+            result.lines.setdefault(n, []).append((line, text))
     return result
