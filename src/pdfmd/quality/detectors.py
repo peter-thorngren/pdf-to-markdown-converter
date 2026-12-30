@@ -7,7 +7,7 @@ modify the converted Markdown.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from pdfmd.conversion.extractor import (
@@ -48,6 +48,7 @@ COVERAGE_WARNING = 0.90
 COVERAGE_CRITICAL = 0.60
 OCR_WARNING = 85.0
 OCR_CRITICAL = 60.0
+FIGURE_WARNING = 75.0
 
 
 @dataclass
@@ -62,6 +63,8 @@ class DetectionContext:
     low_confidence_words: dict[int, list[str]] = field(default_factory=dict)
     page_errors: dict[int, str] = field(default_factory=dict)
     order_recovered: set[int] = field(default_factory=set)
+    ocr_language: str | None = None
+    missing_ocr_languages: tuple[str, ...] = ()
 
     def analysis(self, number: int) -> PageAnalysis:
         return self.exam.analyses[number - 1]
@@ -130,16 +133,17 @@ def detect_missing_text(ctx: DetectionContext, n: int) -> list[Issue]:
 
 def detect_scanned(ctx: DetectionContext, n: int) -> list[Issue]:
     a, p = ctx.analysis(n), ctx.pages[n]
-    if not a.is_scanned:
+    if not a.is_scanned and p.method != ExtractionMethod.OCR:
         return []
     if p.method == ExtractionMethod.OCR:
         conf = p.ocr_confidence or 0.0
+        reason = "Image-only page" if a.is_scanned else "The text layer cannot be decoded"
         issues = [
             _issue(
                 IssueCategory.SCANNED_PAGE,
                 Severity.INFO,
                 n,
-                f"Image-only page; text was produced by local OCR (mean confidence {conf:.1f}%). "
+                f"{reason}; text was produced by local OCR (mean confidence {conf:.1f}%). "
                 "OCR text is marked with an HTML comment in the converted file.",
                 recovery=RecoveryStatus.RECOVERED,
                 extra="OCR output has been inserted; proof-read it before relying on it.",
@@ -219,15 +223,73 @@ def detect_images(ctx: DetectionContext, n: int) -> list[Issue]:
     a = ctx.analysis(n)
     if a.is_scanned or a.image_count == 0:
         return []
-    severity = Severity.WARNING if a.image_coverage >= 0.3 else Severity.INFO
+    p = ctx.pages[n]
+    size = f"{a.image_count} image(s) covering {a.image_coverage:.0%} of the page"
+    if p.figure_count:
+        found = (
+            f"Local OCR read text in {p.figures_with_text} of {p.figure_count} figure(s) and "
+            "added it below the place of the figure."
+            if p.figures_with_text
+            else "Local OCR found no text in them."
+        )
+        return [
+            _issue(
+                IssueCategory.UNSUPPORTED_IMAGE,
+                Severity.INFO,
+                n,
+                f"{size}: the pictures themselves were not converted. {found}",
+                recovery=RecoveryStatus.PARTIAL
+                if p.figures_with_text
+                else RecoveryStatus.NOT_POSSIBLE,
+            )
+        ]
     return [
         _issue(
             IssueCategory.UNSUPPORTED_IMAGE,
-            severity,
+            Severity.WARNING if a.image_coverage >= 0.3 else Severity.INFO,
             n,
-            f"{a.image_count} image(s) covering {a.image_coverage:.0%} of the page were not "
-            "converted. Any text inside the images is not included.",
+            f"{size} were not converted. Any text inside the images is not included.",
             recovery=RecoveryStatus.NOT_POSSIBLE,
+            extra=None if ctx.ocr_requested else "Re-run with `--ocr` to read text in images.",
+        )
+    ]
+
+
+def detect_figure_uncertainty(ctx: DetectionContext, n: int) -> list[Issue]:
+    p = ctx.pages[n]
+    if p.figure_confidence is None:
+        return []
+    low = ctx.low_confidence_words.get(n, [])
+    if p.figure_confidence >= OCR_WARNING and not low:
+        return []
+    return [
+        _issue(
+            IssueCategory.OCR_UNCERTAINTY,
+            Severity.WARNING if p.figure_confidence < FIGURE_WARNING else Severity.INFO,
+            n,
+            f"Text read in figures has a mean confidence of {p.figure_confidence:.1f}%; "
+            f"{len(low)} words were recognised with low confidence (<60%). Labels on maps and "
+            "photographs can be incomplete.",
+            converted_excerpt=excerpt(", ".join(low[:25])) if low else None,
+            recovery=RecoveryStatus.NOT_POSSIBLE,
+        )
+    ]
+
+
+def detect_ocr_language(ctx: DetectionContext) -> list[Issue]:
+    """Document-level check: OCR in the wrong language misreads letters such as å, ä, ö."""
+    if not ctx.missing_ocr_languages:
+        return []
+    missing = ", ".join(ctx.missing_ocr_languages)
+    return [
+        _issue(
+            IssueCategory.OCR_UNCERTAINTY,
+            Severity.WARNING,
+            None,
+            f"Tesseract language data for '{missing}' is not installed, so OCR used "
+            f"'{ctx.ocr_language}'. Letters that this language lacks are misread.",
+            recovery=RecoveryStatus.FAILED,
+            extra=f"Install the Tesseract language data for '{missing}' and convert again.",
         )
     ]
 
@@ -248,6 +310,69 @@ def detect_diagrams(ctx: DetectionContext, n: int) -> list[Issue]:
     ]
 
 
+Table = list[list[str | None]]
+
+
+def _compact(table: Table) -> Table:
+    """The table without artefacts of double ruling lines.
+
+    pdfplumber reports a double line as an extra empty column, and a cell whose
+    text it splits as an extra row. Neighbouring columns that are never filled in
+    the same row become one, and such rows are joined to the row above. ``None``
+    remains only where a cell really spans several columns or rows.
+    """
+    width = max(len(r) for r in table)
+    rows = [[*r, *[None] * (width - len(r))] for r in table]
+    groups: list[list[int]] = []
+    for column in range(width):
+        if groups and not any(
+            (r[column] or "").strip() and any((r[c] or "").strip() for c in groups[-1])
+            for r in rows
+        ):
+            groups[-1].append(column)
+        else:
+            groups.append([column])
+    out: Table = []
+    for row in rows:
+        cells: list[str | None] = []
+        for group in groups:
+            values = [row[c] for c in group if row[c] is not None]
+            cells.append(" ".join(v for v in values if v) if values else None)
+        filled = [i for i, c in enumerate(cells) if (c or "").strip()]
+        if not filled:
+            continue
+        if None in cells and out and all((out[-1][i] or "").strip() for i in filled):
+            for i in filled:
+                out[-1][i] = f"{out[-1][i]} {cells[i]}"
+            continue
+        out.append(cells)
+    return out
+
+
+def _is_data_table(table: Table) -> bool:
+    """A frame around a paragraph is not a table: it has text in one column only."""
+    compact = _compact(table)
+    return len(compact) >= 2 and max(sum(1 for c in r if (c or "").strip()) for r in compact) >= 2
+
+
+def _is_confirmed(table: Table, markdown: str) -> bool:
+    """Whether the Markdown has every row with the same cells in the same order."""
+
+    def key(cells: Iterable[str | None]) -> tuple[str, ...]:
+        # Line ends inside a cell, and hyphens at them, differ between the two.
+        plain = (strip_markdown((c or "").replace("<br>", " ")) for c in cells)
+        found = ("".join(words(c)) for c in plain)
+        return tuple(c for c in found if c)
+
+    present = {
+        key(line.strip().strip("|").split("|"))
+        for line in markdown.splitlines()
+        if line.lstrip().startswith("|")
+    }
+    compact = _compact(table)
+    return all(None not in row and key(row) in present for row in compact)
+
+
 def detect_tables(ctx: DetectionContext, n: int) -> list[Issue]:
     p = ctx.pages[n]
     issues: list[Issue] = []
@@ -265,7 +390,7 @@ def detect_tables(ctx: DetectionContext, n: int) -> list[Issue]:
                 extra="Write a literal '|' inside a cell as '\\|'.",
             )
         )
-    tables = ctx.secondary.page_tables(n)
+    tables = [t for t in ctx.secondary.page_tables(n) if _is_data_table(t)]
     if not tables:
         return issues
     md_tables = count_tables(p.markdown)
@@ -288,7 +413,7 @@ def detect_tables(ctx: DetectionContext, n: int) -> list[Issue]:
     for index, table in enumerate(tables, start=1):
         empty = sum(1 for row in table for c in row if c is None)
         ragged = len({len(r) for r in table}) > 1
-        if empty or ragged:
+        if (empty or ragged) and not _is_confirmed(table, p.markdown):
             issues.append(
                 _issue(
                     IssueCategory.COMPLEX_TABLE,
@@ -517,6 +642,7 @@ PAGE_DETECTORS: list[Detector] = [
     detect_special_characters,
     detect_math,
     detect_images,
+    detect_figure_uncertainty,
     detect_diagrams,
     detect_footnotes,
 ]

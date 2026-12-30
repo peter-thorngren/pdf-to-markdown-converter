@@ -71,11 +71,16 @@ def render_report(
     )
     methods = ", ".join(m.value for m in result.methods) or ExtractionMethod.NONE.value
     if result.ocr_used:
-        ocr_status = "Used on image-only pages (Tesseract, local)"
+        whole = sum(1 for p in result.pages if p.method == ExtractionMethod.OCR)
+        figures = sum(p.figures_with_text for p in result.pages)
+        ocr_status = (
+            f"Used on {whole} page(s) and {figures} figure(s) "
+            f"(Tesseract, local, language: {result.ocr_language or 'unknown'})"
+        )
     elif result.ocr_requested and not result.ocr_available:
         ocr_status = "Requested, but OCR engine unavailable"
     elif result.ocr_requested:
-        ocr_status = "Enabled; no image-only pages required OCR"
+        ocr_status = "Enabled; no page or figure with readable text needed OCR"
     else:
         ocr_status = "Disabled"
 

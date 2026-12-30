@@ -16,7 +16,8 @@ Markdown, with a **conversion quality report** for every document.
   and a recommended fix; final assessment *Passed*, *Passed with warnings*,
   *Failed quality checks* or *Processing failed*.
 - Automatic recovery: column-aware re-extraction, pdfplumber fallback, hyperlink
-  re-attachment, optional **local** Tesseract OCR for scanned pages.
+  re-attachment, optional **local** Tesseract OCR for scanned pages and text
+  in figures, in the language of the document.
 - Safe local output: atomic paired writes, overwrite protection, deterministic
   duplicate-name handling, path-traversal protection, temp-file cleanup.
 - Optional idempotent Drive upload: the verified Markdown/report pair is created
@@ -25,7 +26,8 @@ Markdown, with a **conversion quality report** for every document.
 
 ## Install
 
-Requires Python 3.12+. Tesseract is optional (only for `--ocr`).
+Requires Python 3.12+. Tesseract is optional (only for `--ocr`); install its data
+for the languages of your documents, for example Swedish. See `docs/installation.html`.
 
 ```bash
 git clone https://github.com/peter-thorngren/pdf-to-markdown-converter.git
@@ -41,6 +43,7 @@ pdfmd test
 # Local PDF: no Google account, no network
 pdfmd convert-file --input "/path/to/document.pdf"
 pdfmd convert-file --input ./pdfs --recursive --output ./md
+pdfmd convert-file --input scan.pdf --ocr           # read scanned pages and figures
 
 # Google Drive folder (one-time OAuth setup: docs/configuration.html)
 pdfmd auth login
@@ -57,7 +60,7 @@ pdfmd auth status
 pdfmd version
 ```
 
-Common options: `--output`, `--recursive`, `--overwrite`, `--ocr`, `--dry-run`,
+Common options: `--output`, `--recursive`, `--overwrite`, `--ocr`, `--ocr-language`, `--dry-run`,
 `--verbose`, `--json`, `--keep-pdfs` and `--upload` (Drive only).
 Exit codes: 0 ok, 1 documents failed/partial or upload failed, 2 usage/config, 3 auth, 4 Drive access,
 5 local output, 130 interrupted.

@@ -24,12 +24,13 @@ def _has(module: str) -> bool:
 
 
 def list_capabilities(settings: Settings) -> list[Capability]:
-    from pdfmd.conversion.ocr import ocr_status
+    from pdfmd.conversion import ocr
 
     engine = _has("pymupdf4llm") and _has("pymupdf")
     plumber = _has("pdfplumber")
     google = _has("googleapiclient") and _has("google_auth_oauthlib")
-    ocr_ok, ocr_detail = ocr_status()
+    ocr.configure(settings.tesseract_cmd)
+    ocr_ok, ocr_detail = ocr.ocr_status()
     creds = settings.credentials_file.is_file()
     return [
         Capability(
@@ -76,11 +77,15 @@ def list_capabilities(settings: Settings) -> list[Capability]:
             available=plumber,
             detail="pdfplumber fallback for pages with missing text",
         ),
-        Capability(name="OCR", available=ocr_ok, detail=f"local, opt-in with --ocr; {ocr_detail}"),
+        Capability(
+            name="OCR",
+            available=ocr_ok,
+            detail=f"local, opt-in with --ocr, for scanned pages and text in figures; {ocr_detail}",
+        ),
         Capability(
             name="Quality assessment",
             available=True,
-            detail="13 page-level detectors + heading hierarchy check",
+            detail="14 page-level detectors + heading hierarchy and OCR language checks",
         ),
         Capability(
             name="Quality-report generation",

@@ -75,7 +75,8 @@ pdfmd convert-file --input ./pdfs --recursive --output ./md</code></pre>
 <tr><td><code>--output, -o</code></td><td>✓</td><td>✓</td><td>Local output directory (default <code>./output</code>).</td></tr>
 <tr><td><code>--recursive / --no-recursive, -r</code></td><td>✓</td><td>✓</td><td>Include subfolders.</td></tr>
 <tr><td><code>--overwrite / --no-overwrite</code></td><td>✓</td><td>✓</td><td>Replace existing output pairs (both files).</td></tr>
-<tr><td><code>--ocr / --no-ocr</code></td><td>✓</td><td>✓</td><td>Local Tesseract OCR for image-only pages.</td></tr>
+<tr><td><code>--ocr / --no-ocr</code></td><td>✓</td><td>✓</td><td>Local Tesseract OCR for scanned pages and for text in figures.</td></tr>
+<tr><td><code>--ocr-language</code></td><td>✓</td><td>✓</td><td>Tesseract language code(s), for example <code>swe</code> or <code>swe+eng</code>. Default <code>auto</code>: the document's own language.</td></tr>
 <tr><td><code>--upload / --no-upload</code></td><td>✓</td><td></td><td>Also upload the converted Markdown and report to an <code>output</code> subfolder next to each PDF in Drive (see <a href="local-output.html#drive-upload">Uploading to Google Drive</a>).</td></tr>
 <tr><td><code>--keep-pdfs / --no-keep-pdfs</code></td><td>✓</td><td></td><td>Keep downloaded PDFs in <code>&lt;output&gt;/downloads/</code>.</td></tr>
 <tr><td><code>--dry-run</code></td><td>✓</td><td>✓</td><td>List files and planned output paths; download and write nothing.</td></tr>

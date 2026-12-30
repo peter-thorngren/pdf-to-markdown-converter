@@ -8,7 +8,7 @@
 <tr><td>PyMuPDF4LLM (legacy column mode)</td><td>Recovery for multi-column pages whose reading order is wrong.</td></tr>
 <tr><td>pdfplumber (pdfminer.six)</td><td>Independent parser: fallback text for pages with missing text; table cross-check.</td></tr>
 <tr><td>PyMuPDF</td><td>Examination: text layer, images, drawings, link annotations, fonts, block positions.</td></tr>
-<tr><td>Tesseract (optional)</td><td>Local OCR for image-only pages, with per-word confidence.</td></tr>
+<tr><td>Tesseract (optional)</td><td>Local OCR for scanned pages and text in figures, with per-word confidence.</td></tr>
 </tbody>
 </table>
 
@@ -49,14 +49,20 @@ HTML comment that names the method, so it is distinguishable from native extract
 
 <h2>OCR</h2>
 <ul>
-<li>Opt-in with <code>--ocr</code>; applied only to pages detected as image-only (little or no text, image covering ≥ 50% of the page).</li>
+<li>Opt-in with <code>--ocr</code>, or <code>ocr = true</code> in the configuration file.</li>
+<li><strong>Scanned pages</strong> (an image covers ≥ 50% of the page and there is little or no text), and pages whose text layer cannot be decoded, are read as a whole. Headings, lists, contents pages, words divided at line ends and simple tables are rebuilt from the positions and sizes of the words.</li>
+<li><strong>Figures</strong> on other pages are searched for text. It is added at the place of the figure as a quoted list, one item per label. Words that the text layer already contains are left out.</li>
+<li>The language is detected from the document's text, then from the language stated in the PDF, and otherwise by trying the installed languages. Set <code>--ocr-language</code> to choose it yourself. If the language data is not installed, the report says so.</li>
 <li>Runs locally with Tesseract. No page images or text leave your computer.</li>
 <li>The report records the mean confidence and lists low-confidence words (&lt; 60%). Mean confidence below 85% is a warning, below 60% critical.</li>
-<li>OCR cannot recover layout (tables, headings) from scans; such pages need manual review.</li>
+<li>Limits: labels on maps and photographs are often incomplete, tables with wrapped or merged cells can become plain text, and bold and italic are not recognised. Always proof-read OCR text.</li>
 </ul>
 
 <h2>Recovery rules</h2>
 <ul>
+<li>Words divided at a line end are joined, and the hyphen is kept where it belongs to the spelling: <code>fram- och bakhjul</code>, <code>ABS-broms</code>.</li>
+<li>List items that the engine ran together are split where the page shows a list marker, and contents pages with dot leaders become nested lists.</li>
+<li>Repeated page headers are never shown as headings, and highlight tags caused by a coloured background are removed.</li>
 <li>If fewer than 90% of a page's text-layer words appear in the Markdown, pdfplumber text is tried and used only if it covers clearly more. On rotated pages the PDF's own text layer is used instead, because
 pdfplumber scrambles sideways text. Either way the report lists the page as recovered without structure.</li>
 <li>Links that the primary engine attached to the wrong text are moved to their exact anchor text.</li>

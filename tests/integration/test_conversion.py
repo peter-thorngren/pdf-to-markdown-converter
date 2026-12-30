@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from pdfmd.conversion import engine
+from pdfmd.conversion import engine, ocr_jobs
 from pdfmd.conversion.engine import ConversionOptions, convert_pdf
 from pdfmd.models import (
     Assessment,
@@ -154,8 +154,8 @@ def test_ocr_low_confidence_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(engine, "ocr_status", lambda: (True, "fake"))
     monkeypatch.setattr(
-        engine,
-        "ocr_page",
+        ocr_jobs,
+        "recognise_page",
         lambda *a, **k: OcrResult("blurry words here", 52.0, 3, ["blurry", "wrds"]),
     )
     result = convert_pdf(FIX / "scanned.pdf", ConversionOptions(ocr=True))
@@ -169,7 +169,7 @@ def test_ocr_exception_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
         raise RuntimeError("tesseract crashed")
 
     monkeypatch.setattr(engine, "ocr_status", lambda: (True, "fake"))
-    monkeypatch.setattr(engine, "ocr_page", boom)
+    monkeypatch.setattr(ocr_jobs, "recognise_page", boom)
     result = convert_pdf(FIX / "scanned.pdf", ConversionOptions(ocr=True))
     assert IssueCategory.EXTRACTION_EXCEPTION in categories(result)
 

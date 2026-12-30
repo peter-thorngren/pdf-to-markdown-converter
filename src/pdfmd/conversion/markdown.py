@@ -146,12 +146,17 @@ def canonical_uri(uri: str) -> str:
     return "".join(p.upper() if i % 2 else unquote(p) for i, p in enumerate(parts))
 
 
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
 def link_targets(md: str) -> set[str]:
     """Canonical targets of all Markdown links plus URIs that are visible as plain text."""
     targets = {canonical_uri(m.group(2)) for m in _LINK.finditer(md)}
     bare = _LINK.sub(lambda m: m.group(1), md)
     for match in _BARE_URI.finditer(bare):
         targets |= {canonical_uri(match.group()), canonical_uri(match.group().rstrip(".,;:!?)*_"))}
+    # Markdown viewers turn a visible e-mail address into a link as well.
+    targets |= {"mailto:" + address for address in _EMAIL.findall(bare)}
     return targets
 
 

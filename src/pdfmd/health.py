@@ -101,9 +101,12 @@ def run_health(settings: Settings, *, network: bool = False) -> HealthReport:
         )
     )
     checks.append(_engine_check())
-    from pdfmd.conversion.ocr import ocr_status
+    from pdfmd.conversion import ocr
 
-    ocr_ok, ocr_detail = ocr_status()
+    ocr.configure(settings.tesseract_cmd)
+    ocr_ok, ocr_detail = ocr.ocr_status()
+    if ocr_ok:
+        ocr_detail += "; languages: " + (", ".join(ocr.installed_languages()) or "unknown")
     checks.append(
         Check(
             name="OCR engine",
