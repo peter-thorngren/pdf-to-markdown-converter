@@ -44,6 +44,7 @@
 <tbody>
 <tr><td>Document Information</td><td>Original filename, source location, Google Drive file ID, processing timestamp, page count, extraction method(s), OCR status, application version, local converted and report paths, processing time, notes (for example a renamed output to avoid overwriting).</td></tr>
 <tr><td>Conversion Summary</td><td>Pages processed, pages with issues, number of issues, critical / warnings / informational counts, completeness (complete, partial, failed).</td></tr>
+<tr><td>Page Diagnostics</td><td>For each page: extraction method, extracted word count, text-layer word overlap, OCR confidence when available, PDF image placements, Markdown table count, and findings by severity. Word overlap is heuristic, not verified accuracy; Markdown tables are not a count of all tables in the PDF.</td></tr>
 <tr><td>Detailed Findings</td><td>One block per issue: identifier (Q001…), severity, page, content location, category, automatic recovery status, description, original excerpt, converted excerpt, recommended action, and an optional suggested Markdown correction.</td></tr>
 <tr><td>Review Checklist</td><td>Checkbox list of everything needing manual verification.</td></tr>
 <tr><td>Final Assessment</td><td>Classification and an explanation of the limitations of automated verification.</td></tr>

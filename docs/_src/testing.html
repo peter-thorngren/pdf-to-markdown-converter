@@ -48,6 +48,18 @@ a scanned (image-only) page, an embedded image, a merged-cell table, an invisibl
 an encrypted PDF, and a Swedish handbook with contents page, lists, hyphens and a figure, both with text and as a scan.
 Tests that need Swedish OCR are skipped when the language data is not installed.</p>
 
+<h3>Comparing local benchmark runs</h3>
+<p>Run the same input directory into separate output directories using the same options and
+environment. For example, use <code>pdfmd convert-file --input corpus --output baseline --ocr
+--ocr-language swe</code>, then repeat into <code>candidate</code>. Each batch writes a manifest
+under its output's <code>manifests/</code> directory. Compare the two manifest files with:</p>
+<pre><code>python scripts/compare_benchmarks.py baseline/manifests/batch-example.json candidate/manifests/batch-example.json</code></pre>
+<p>Use the actual manifest filenames. The comparison lists document outcomes, page counts,
+findings and processing times; individual reports include page diagnostics. Manifests do not
+verify that file contents, configuration, installed engines or machine load match. Issue counts
+and native-text overlap are heuristics, not accuracy; CER, WER, precision and structural quality
+require independently verified reference data. Do not commit benchmark PDFs or their output.</p>
+
 <h3>Google Drive access</h3>
 <p>Drive tests use an in-memory fake implementing <code>list</code>, <code>get</code>, <code>get_media</code>, <code>create</code> and <code>update</code>. Tests verify the
 read/write <code>drive</code> scope, that tokens with other scopes are rejected, that a conversion batch without <code>--upload</code> only issues read

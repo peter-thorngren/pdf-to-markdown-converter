@@ -11,6 +11,8 @@ from pdfmd.models import (
     Issue,
     IssueCategory,
     OutcomeKind,
+    PageAnalysis,
+    PageResult,
     Severity,
     SourceDocument,
 )
@@ -137,6 +139,40 @@ def test_report_no_issues_and_failed_quality_variants() -> None:
         report_path=Path("r.md"),
     )
     assert "partially converted" in partial
+
+
+def test_report_includes_page_diagnostics_without_claiming_accuracy() -> None:
+    result = _result([_issue(Severity.WARNING, 1)])
+    result.pages = [
+        PageResult(
+            number=1,
+            markdown="one two\n\n| A | B |\n|---|---|\n| 1 | 2 |",
+            method=ExtractionMethod.PRIMARY,
+            word_coverage=0.75,
+        ),
+        PageResult(
+            number=2,
+            markdown="recognized words",
+            method=ExtractionMethod.OCR,
+            ocr_confidence=81.5,
+        ),
+    ]
+    result.analyses = [
+        PageAnalysis(number=1, native_word_count=4, image_count=2),
+        PageAnalysis(number=2, is_scanned=True, image_count=1),
+    ]
+    text = render_report(
+        result=result,
+        source=SourceDocument(name="a.pdf"),
+        source_key="k",
+        generated=datetime.now(UTC),
+        converted_path=Path("c.md"),
+        report_path=Path("r.md"),
+    )
+    assert "## Page Diagnostics" in text
+    assert "| 1 | pymupdf4llm | 6 | 75% | n/a | 2 | 1 | 1 warning" in text
+    assert "| 2 | tesseract-ocr | 2 | n/a | 81.5% | 1 | 0 | none" in text
+    assert "not a measure of accuracy" in text
 
 
 def test_failure_report() -> None:

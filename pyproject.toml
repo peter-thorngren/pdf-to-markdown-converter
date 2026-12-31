@@ -7,7 +7,7 @@ name = "pdfmd"
 version = "1.0.0"
 description = "PDF to Markdown Converter: converts PDFs from Google Drive or local disk into Markdown and quality reports, with optional Drive upload."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Peter Thorngren" }]

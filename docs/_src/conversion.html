@@ -65,6 +65,10 @@ HTML comment that names the method, so it is distinguishable from native extract
 <li>Repeated page headers are never shown as headings, and highlight tags caused by a coloured background are removed.</li>
 <li>If fewer than 90% of a page's text-layer words appear in the Markdown, pdfplumber text is tried and used only if it covers clearly more. On rotated pages the PDF's own text layer is used instead, because
 pdfplumber scrambles sideways text. Either way the report lists the page as recovered without structure.</li>
+<li>If primary extraction loses every word on a short native-text page, the text layer is tried.
+When primary output contains critically corrupted characters, the text layer is used only if it
+is cleaner and retains at least 90% of both native and primary-output words. This fallback loses
+formatting and is reported for review; word overlap does not guarantee correctness.</li>
 <li>Links that the primary engine attached to the wrong text are moved to their exact anchor text.</li>
 <li>Table rows split by a literal <code>|</code> are escaped when pdfplumber confirms the cell contents.</li>
 <li>If column blocks are out of order, the page is re-extracted in column mode and used only if order improves without losing text.</li>

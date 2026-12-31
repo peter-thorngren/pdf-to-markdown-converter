@@ -21,6 +21,7 @@ import pymupdf
 from pdfmd.conversion.cleanup import PageText, Word
 from pdfmd.conversion.ocr import Box
 from pdfmd.models import PageAnalysis
+from pdfmd.utils.errors import ConfigurationError
 from pdfmd.utils.logging import get_logger
 from pdfmd.utils.text import corrupted_char_count, words
 
@@ -306,6 +307,26 @@ def _mark_figures(page: Any, chunk: dict[str, Any], text: str) -> tuple[str, lis
     for i, (_, at) in sorted(enumerate(marks), key=lambda m: (m[1][1], m[0]), reverse=True):
         text = f"{text[:at]}\n\n{FIGURE_MARK.format(i=i)}\n\n{text[at:]}"
     return text, [area for area, _ in marks]
+
+
+def require_primary_engine() -> None:
+    """Fail fast when PyMuPDF4LLM is unusable instead of silently degrading to pdfplumber.
+
+    pip can resolve ``pymupdf4llm`` to an empty 2.0 stub when its dependencies
+    (e.g. ``onnxruntime``) have no wheel for the running Python version.
+    """
+    try:
+        import pymupdf4llm  # noqa: F401
+    except ImportError as exc:
+        import sys
+
+        raise ConfigurationError(
+            "The primary conversion engine (PyMuPDF4LLM) cannot be imported "
+            f"({exc}). On Python {sys.version_info.major}.{sys.version_info.minor} pip may "
+            "have installed an empty placeholder package because a dependency such as "
+            "onnxruntime has no wheel for this Python version. Use Python 3.12 or 3.13 "
+            'and reinstall: pip install -e ".[ocr]"'
+        ) from exc
 
 
 def extract_primary(

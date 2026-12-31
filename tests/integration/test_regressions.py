@@ -424,3 +424,22 @@ def test_unwritable_log_directory_is_a_clean_error(
 def test_logout_with_invalid_config_is_a_usage_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PDFMD_MAX_RETRIES", "many")
     assert CliRunner().invoke(cli.app, ["auth", "logout"]).exit_code == cli.EXIT_USAGE
+
+
+def test_missing_primary_engine_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    import builtins
+
+    from pdfmd.conversion.extractor import require_primary_engine
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "pymupdf4llm":
+            raise ImportError("No module named 'pymupdf4llm'")
+        return real_import(name, *args, **kwargs)
+
+    require_primary_engine()
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    res = CliRunner().invoke(cli.app, ["convert-file", "-i", str(FIX / "sample.pdf")])
+    assert res.exit_code == cli.EXIT_USAGE
+    assert "onnxruntime" in res.output

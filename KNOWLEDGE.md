@@ -229,6 +229,8 @@ when possible; completed outputs are never removed by later failures. CLI exit c
 * Shortcut targets carry no size metadata, so their download size cannot be verified.
 * Password-protected PDFs are not supported (reported as processing failures).
 * Windows/macOS are covered by CI; local development used Linux.
+* Python 3.14+ is not supported: `onnxruntime` (needed by PyMuPDF4LLM 2.1+) has no wheel there,
+  and pip then silently installs the empty `pymupdf4llm` 2.0 placeholder.
 
 ## 14. Troubleshooting
 
@@ -282,6 +284,22 @@ documents (`--overwrite`).
   New modules `cleanup.py`, `ocr_jobs.py`, `ocr_layout.py`; new settings `--ocr-language` and
   `tesseract_cmd`. Handbook result: 1 critical / 180 warnings before, 0 / 42 after without OCR,
   0 / 31 with `--ocr`.
+* 2026-12-31: On Python 3.15 pip installed the empty `pymupdf4llm` 2.0 placeholder (no
+  `onnxruntime` wheel), so every page silently fell back to pdfplumber and `pdfmd test` failed
+  12/18. Capped `requires-python` to `>=3.12,<3.14` and added `require_primary_engine()`, which
+  makes `convert`, `convert-file`, `health` batches and `pdfmd test` fail fast with a clear
+  message. Test: `tests/integration/test_regressions.py`.
+* 2026-12-31: Recover a short native-text page from the PyMuPDF text layer when primary
+  extraction loses every word, and flag it if recovery fails. Reports now include per-page
+  extraction diagnostics and count missing word occurrences correctly. Text-layer overlap
+  remains a heuristic, not an accuracy measure.
+* 2026-12-31: Added `scripts/compare_benchmarks.py` to compare local batch manifests. It
+  refuses different source sets, but cannot verify matching PDF contents, configuration or
+  runtime conditions, and does not claim ground-truth accuracy.
+* 2026-12-31: When primary extraction introduces critically corrupted characters, recover
+  from the PDF text layer only if it is substantially cleaner and retains at least 90%
+  of both native and primary-extraction words. The report warns that the plain-text fallback
+  loses structure.
 
 ## 16. Future improvements
 

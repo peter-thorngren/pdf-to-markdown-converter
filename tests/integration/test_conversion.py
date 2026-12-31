@@ -7,6 +7,7 @@ import socket
 from pathlib import Path
 from typing import Any
 
+import pymupdf
 import pytest
 
 from pdfmd.conversion import engine, ocr_jobs
@@ -185,6 +186,107 @@ def test_primary_engine_failure_falls_back_to_pdfplumber(monkeypatch: pytest.Mon
     exc_issues = [i for i in result.issues if i.category == IssueCategory.EXTRACTION_EXCEPTION]
     assert exc_issues and all(i.recovery == RecoveryStatus.RECOVERED for i in exc_issues)
     assert "secondary extraction (pdfplumber)" in result.markdown
+
+
+def test_short_page_lost_by_primary_is_recovered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "short.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((72, 72), "Total 42")
+        doc.save(path)
+    monkeypatch.setattr(engine, "extract_primary", lambda doc, **k: {1: ""})
+    result = convert_pdf(path)
+    assert "Total 42" in result.markdown
+    assert result.pages[0].method == ExtractionMethod.TEXT_LAYER
+    issue = next(i for i in result.issues if i.category == IssueCategory.MISSING_TEXT)
+    assert issue.recovery == RecoveryStatus.RECOVERED
+    assert result.outcome == OutcomeKind.COMPLETE
+
+
+def test_short_page_loss_is_critical_if_recovery_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "short.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((72, 72), "Total 42")
+        doc.new_page().insert_text((72, 72), "A second page with enough words to keep")
+        doc.save(path)
+    monkeypatch.setattr(engine, "extract_primary", lambda doc, **k: {1: "", 2: doc[1].get_text()})
+    monkeypatch.setattr(engine, "_text_layer", lambda page: "")
+    result = convert_pdf(path)
+    issue = next(i for i in result.issues if i.category == IssueCategory.MISSING_TEXT)
+    assert issue.page == 1 and issue.severity == Severity.CRITICAL
+    assert issue.recovery == RecoveryStatus.FAILED
+    assert result.outcome == OutcomeKind.PARTIAL
+
+
+def test_short_rotated_page_is_recovered_without_headers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "short-rotated.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((72, 72), "Total 42")
+        page.set_rotation(90)
+        doc.save(path)
+    monkeypatch.setattr(engine, "extract_primary", lambda doc, **k: {1: ""})
+    result = convert_pdf(path, ConversionOptions(include_headers_footers=False))
+    assert "Total 42" in result.markdown
+    assert result.pages[0].method == ExtractionMethod.TEXT_LAYER
+
+
+def test_missing_text_counts_repeated_word_occurrences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "repeated.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((72, 72), "one one one one one one one one one one")
+        doc.save(path)
+    monkeypatch.setattr(
+        engine, "extract_primary", lambda doc, **k: {1: "one one one one one one one one"}
+    )
+    monkeypatch.setattr(engine.SecondaryExtractor, "page_text", lambda self, n: "")
+    result = convert_pdf(path)
+    issue = next(i for i in result.issues if i.category == IssueCategory.MISSING_TEXT)
+    assert "2 word occurrences missing" in issue.description
+    assert issue.original_excerpt == "one one"
+
+
+def test_corrupt_primary_output_recovers_cleaner_native_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "corrupt-extraction.pdf"
+    text = "These six words belong to this page."
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((72, 72), text)
+        doc.save(path)
+    monkeypatch.setattr(engine, "extract_primary", lambda doc, **k: {1: text + " �" * 20})
+    result = convert_pdf(path)
+    assert result.pages[0].method == ExtractionMethod.TEXT_LAYER
+    assert text in result.markdown and "�" not in result.markdown
+    assert any(
+        i.category == IssueCategory.MISSING_TEXT and i.recovery == RecoveryStatus.RECOVERED
+        for i in result.issues
+    )
+    assert result.outcome == OutcomeKind.COMPLETE
+
+
+def test_corrupt_primary_output_is_kept_if_fallback_loses_extra_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "extra-words.pdf"
+    text = "These six words belong to this page."
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((72, 72), text)
+        doc.save(path)
+    primary = text + " extra content must not disappear " * 3 + " �" * 20
+    monkeypatch.setattr(engine, "extract_primary", lambda doc, **k: {1: primary})
+    result = convert_pdf(path)
+    assert result.pages[0].method == ExtractionMethod.PRIMARY
+    assert "extra content must not disappear" in result.markdown
+    assert result.outcome == OutcomeKind.PARTIAL
 
 
 def test_missing_text_detected_when_engine_drops_content(monkeypatch: pytest.MonkeyPatch) -> None:

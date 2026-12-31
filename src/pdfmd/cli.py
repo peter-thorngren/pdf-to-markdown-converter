@@ -37,6 +37,7 @@ from rich.table import Table
 from pdfmd import __version__
 from pdfmd.config import Settings, load_settings
 from pdfmd.conversion.engine import ConversionOptions
+from pdfmd.conversion.extractor import require_primary_engine
 from pdfmd.conversion.ocr import configure as configure_ocr
 from pdfmd.models import BatchSummary, DocumentResult, OutcomeKind, SourceDocument
 from pdfmd.output.directories import OutputLayout
@@ -210,6 +211,7 @@ def _run_batch(
         settings.logs_subdir,
     )
     configure_ocr(settings.tesseract_cmd)
+    require_primary_engine()
     options = BatchOptions(
         overwrite=settings.overwrite,
         dry_run=dry_run,
@@ -578,6 +580,10 @@ def self_test(
     from pdfmd.selftest import run_selftest
 
     configure_logging("WARNING", console=err_console)
+    try:
+        require_primary_engine()
+    except PdfmdError as exc:
+        _fail(str(exc), _exit_code_for_error(exc), json_out)
     result = run_selftest(keep=keep, ocr=bool(ocr))
     if json_out:
         _print_json(

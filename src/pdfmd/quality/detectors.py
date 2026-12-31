@@ -7,6 +7,7 @@ modify the converted Markdown.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -46,6 +47,7 @@ from pdfmd.utils.text import (
 
 COVERAGE_WARNING = 0.90
 COVERAGE_CRITICAL = 0.60
+CORRUPTION_CRITICAL = 0.02
 OCR_WARNING = 85.0
 OCR_CRITICAL = 60.0
 FIGURE_WARNING = 75.0
@@ -94,7 +96,7 @@ def _issue(
 
 def detect_missing_text(ctx: DetectionContext, n: int) -> list[Issue]:
     a, p = ctx.analysis(n), ctx.pages[n]
-    if a.is_scanned or a.native_word_count < 5 or p.method == ExtractionMethod.OCR:
+    if a.is_scanned or p.method == ExtractionMethod.OCR:
         return []
     cov = p.word_coverage
     if cov >= COVERAGE_WARNING:
@@ -105,16 +107,23 @@ def detect_missing_text(ctx: DetectionContext, n: int) -> list[Issue]:
                 IssueCategory.MISSING_TEXT,
                 Severity.WARNING,
                 n,
-                "The primary engine lost text on this page. It was recovered with "
+                "The primary engine lost or corrupted text on this page. It was recovered with "
                 f"{p.method.value} as plain paragraphs: headings, lists and tables are not "
                 "marked up.",
                 recovery=RecoveryStatus.RECOVERED,
                 extra="Restore headings, lists and tables where needed.",
             )
         ]
+    if a.native_word_count < 5 and cov > 0:
+        return []
     native = words(a.native_text)
-    md_words = set(words(strip_markdown(p.markdown)))
-    missing = [w for w in native if w not in md_words]
+    md_words = Counter(words(strip_markdown(p.markdown)))
+    missing = []
+    for word in native:
+        if md_words[word]:
+            md_words[word] -= 1
+        else:
+            missing.append(word)
     severity = Severity.CRITICAL if cov < COVERAGE_CRITICAL else Severity.WARNING
     recovery = ctx.recovery.get(n, RecoveryStatus.NOT_ATTEMPTED)
     return [
@@ -531,7 +540,7 @@ def detect_special_characters(ctx: DetectionContext, n: int) -> list[Issue]:
         issues.append(
             _issue(
                 IssueCategory.SPECIAL_CHARACTERS,
-                Severity.CRITICAL if ratio > 0.02 else Severity.WARNING,
+                Severity.CRITICAL if ratio > CORRUPTION_CRITICAL else Severity.WARNING,
                 n,
                 f"{bad} undecodable or corrupted characters (e.g. U+FFFD, (cid:NN), "
                 "private-use code points) in the converted text.",

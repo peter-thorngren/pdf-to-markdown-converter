@@ -16,7 +16,7 @@ from typing import Any
 import pymupdf
 
 from pdfmd.conversion import markdown as mdutil
-from pdfmd.conversion.cleanup import DocumentText, repair, without_running_lines
+from pdfmd.conversion.cleanup import DocumentText, fix_running_lines, repair, without_running_lines
 from pdfmd.conversion.extractor import (
     FIGURE_MARK_RE,
     SecondaryExtractor,
@@ -37,10 +37,10 @@ from pdfmd.models import (
     RecoveryStatus,
 )
 from pdfmd.quality.analyzer import analyze, classify
-from pdfmd.quality.detectors import COVERAGE_WARNING, DetectionContext
+from pdfmd.quality.detectors import CORRUPTION_CRITICAL, COVERAGE_WARNING, DetectionContext
 from pdfmd.utils.errors import ConversionError
 from pdfmd.utils.logging import get_logger
-from pdfmd.utils.text import coverage, strip_markdown, words
+from pdfmd.utils.text import corrupted_char_count, coverage, strip_markdown, words
 
 log = get_logger("engine")
 
@@ -202,17 +202,38 @@ def _convert(
         # Step 4/5: Validate and recover
         native = words(analysis.native_text)
         if not opts.include_headers_footers and n in document.pages:
-            native = words(without_running_lines(document.pages[n], document.running))
+            filtered = (
+                fix_running_lines(analysis.native_text, document.running, keep=False)
+                if analysis.rotation
+                else without_running_lines(document.pages[n], document.running)
+            )
+            native = words(filtered)
         cov = coverage(native, words(strip_markdown(md))) if method != ExtractionMethod.OCR else 1.0
-        if method != ExtractionMethod.OCR and len(native) >= 5 and cov < COVERAGE_WARNING:
-            alt_text = secondary.page_text(n)
-            alt_cov = coverage(native, words(alt_text))
-            alt_method, marker = ExtractionMethod.SECONDARY, SECONDARY_MARKER
-            if analysis.rotation:
+        if (
+            method != ExtractionMethod.OCR
+            and native
+            and cov < COVERAGE_WARNING
+            and (len(native) >= 5 or cov == 0)
+        ):
+            if len(native) < 5:
+                alt_text = (
+                    _text_layer(doc[n - 1])
+                    if opts.include_headers_footers or analysis.rotation
+                    else without_running_lines(document.pages[n], document.running)
+                )
+                if not opts.include_headers_footers and analysis.rotation:
+                    alt_text = fix_running_lines(alt_text, document.running, keep=False)
+                alt_method, marker = ExtractionMethod.TEXT_LAYER, TEXT_LAYER_MARKER
+            elif analysis.rotation:
                 # pdfplumber scrambles or reverses text that runs sideways or upside down.
                 alt_text = _text_layer(doc[n - 1])
-                alt_cov = coverage(native, words(alt_text))
+                if not opts.include_headers_footers:
+                    alt_text = fix_running_lines(alt_text, document.running, keep=False)
                 alt_method, marker = ExtractionMethod.TEXT_LAYER, TEXT_LAYER_MARKER
+            else:
+                alt_text = secondary.page_text(n)
+                alt_method, marker = ExtractionMethod.SECONDARY, SECONDARY_MARKER
+            alt_cov = coverage(native, words(alt_text))
             if alt_text.strip() and alt_cov > cov + 0.05:
                 log.info(
                     "Page %d of %s recovered with %s (%.0f%% -> %.0f%%)",
@@ -234,6 +255,34 @@ def _convert(
                 recovery.setdefault(n, RecoveryStatus.FAILED)
         elif n in page_errors and md.strip():
             recovery[n] = RecoveryStatus.RECOVERED
+
+        bad = corrupted_char_count(md)
+        if (
+            method == ExtractionMethod.PRIMARY
+            and not analysis.is_scanned
+            and len(native) >= 5
+            and bad / max(1, len(md)) > CORRUPTION_CRITICAL
+        ):
+            alt_text = _text_layer(doc[n - 1])
+            if not opts.include_headers_footers:
+                alt_text = (
+                    fix_running_lines(alt_text, document.running, keep=False)
+                    if analysis.rotation
+                    else without_running_lines(document.pages[n], document.running)
+                )
+            alt_bad = corrupted_char_count(alt_text)
+            alt_cov = coverage(native, words(alt_text))
+            if (
+                alt_text.strip()
+                and alt_bad < bad
+                and alt_bad / len(alt_text) <= CORRUPTION_CRITICAL
+                and alt_cov >= max(COVERAGE_WARNING, cov - 0.02)
+                and coverage(words(strip_markdown(md)), words(alt_text)) >= COVERAGE_WARNING
+            ):
+                log.info("Page %d of %s: recovered corrupted text from the PDF text layer", n, name)
+                md = TEXT_LAYER_MARKER + "\n\n" + mdutil.plain_text_to_markdown(alt_text)
+                method, cov = ExtractionMethod.TEXT_LAYER, alt_cov
+                recovery[n] = RecoveryStatus.RECOVERED
 
         # Reading-order recovery for multi-column pages
         blocks = exam.column_blocks.get(n)

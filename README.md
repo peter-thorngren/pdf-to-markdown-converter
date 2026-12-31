@@ -26,7 +26,7 @@ Markdown, with a **conversion quality report** for every document.
 
 ## Install
 
-Requires Python 3.12+. Tesseract is optional (only for `--ocr`); install its data
+Requires Python 3.12 or 3.13 (3.14+ is not supported yet). Tesseract is optional (only for `--ocr`); install its data
 for the languages of your documents, for example Swedish. See `docs/installation.html`.
 
 ```bash

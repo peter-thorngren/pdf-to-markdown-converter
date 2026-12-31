@@ -35,13 +35,13 @@
 </nav>
 <main id="content" tabindex="-1">
 <h1>Installation</h1>
-<p class="lead">pdfmd is a Python 3.12+ command-line application. It runs on Windows, macOS and Linux.</p>
+<p class="lead">pdfmd is a Python 3.12 or 3.13 command-line application. It runs on Windows, macOS and Linux.</p>
 
 <h2>Requirements</h2>
 <table>
 <thead><tr><th>Component</th><th>Required?</th><th>Notes</th></tr></thead>
 <tbody>
-<tr><td>Python 3.12 or newer</td><td>Yes</td><td>Check with <code>python --version</code>.</td></tr>
+<tr><td>Python 3.12 or 3.13</td><td>Yes</td><td>Check with <code>python --version</code>. Python 3.14 and newer are not supported yet (a PyMuPDF4LLM dependency has no wheel for them).</td></tr>
 <tr><td>PyMuPDF, PyMuPDF4LLM, pdfplumber, Typer, Rich, Pydantic, Google API client</td><td>Yes</td><td>Installed automatically by pip.</td></tr>
 <tr><td>Tesseract OCR engine</td><td>Optional</td><td>Only needed for <code>--ocr</code> (scanned pages and text in figures). Version 5 or newer gives the best result.</td></tr>
 <tr><td>Google Cloud OAuth client</td><td>Optional</td><td>Only needed for Google Drive folders. See <a href="configuration.html#google-oauth">Configuration</a>.</td></tr>

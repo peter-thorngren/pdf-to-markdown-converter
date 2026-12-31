@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
 from pdfmd import __version__
+from pdfmd.conversion.markdown import count_tables
 from pdfmd.models import (
     Assessment,
     ConversionResult,
@@ -16,6 +18,7 @@ from pdfmd.models import (
     Severity,
     SourceDocument,
 )
+from pdfmd.utils.text import strip_markdown, words
 
 LIMITATIONS = (
     "Automated verification compares the converted Markdown with the PDF's own text layer "
@@ -112,7 +115,7 @@ def render_report(
     lines += ["", "## Conversion Summary", ""]
     lines += _info_table(
         [
-            ("Pages processed", result.page_count),
+            ("Pages processed", len(result.pages)),
             ("Pages with detected issues (warnings or critical)", len(pages_with_issues)),
             ("Number of issues", len(issues)),
             ("Critical issues", len(crit)),
@@ -123,6 +126,48 @@ def render_report(
     )
     if pages_with_issues:
         lines += ["", "Pages needing attention: " + ", ".join(str(p) for p in pages_with_issues)]
+
+    lines += ["", "## Page Diagnostics", ""]
+    lines += [
+        "Text-layer match is a heuristic word-overlap check, not a measure of accuracy. "
+        "Image counts are PDF image placements; table counts are Markdown tables, not all "
+        "tables in the PDF.",
+        "",
+        "| Page | Extraction method | Extracted words | Text-layer match | OCR confidence | "
+        "Images | Markdown tables | Findings |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    analyses = {analysis.number: analysis for analysis in result.analyses}
+    page_issues: dict[int, Counter[Severity]] = {}
+    for issue in issues:
+        if issue.page is not None:
+            page_issues.setdefault(issue.page, Counter())[issue.severity] += 1
+    for page in result.pages:
+        analysis = analyses.get(page.number)
+        counts = page_issues.get(page.number, Counter())
+        findings = (
+            ", ".join(
+                f"{counts[severity]} {severity.value}" for severity in Severity if counts[severity]
+            )
+            or "none"
+        )
+        match = (
+            f"{page.word_coverage:.0%}"
+            if analysis and analysis.native_word_count and page.method != ExtractionMethod.OCR
+            else "n/a"
+        )
+        confidence = f"{page.ocr_confidence:.1f}%" if page.ocr_confidence is not None else "n/a"
+        values = (
+            page.number,
+            page.method.value,
+            len(words(strip_markdown(page.markdown))),
+            match,
+            confidence,
+            analysis.image_count if analysis else "n/a",
+            count_tables(page.markdown),
+            findings,
+        )
+        lines.append("| " + " | ".join(_cell(value) for value in values) + " |")
 
     lines += ["", "## Detailed Findings", ""]
     if not issues:
