@@ -326,6 +326,9 @@ documents (`--overwrite`).
   from the PDF text layer only if it is substantially cleaner and retains at least 90%
   of both native and primary-extraction words. The report warns that the plain-text fallback
   loses structure.
+* 2027-01-01: Combined the two lines of work above. Lines read by OCR are put in before that
+  check, so a page with one unreadable font keeps its structure. Without OCR, a text layer that
+  gives wrong letters for unknown characters no longer counts as cleaner.
 
 ## 16. Future improvements
 
