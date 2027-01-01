@@ -55,7 +55,8 @@ HTML comment that names the method, so it is distinguishable from native extract
 <li><strong>Figures</strong> on other pages are searched for text. It is added at the place of the figure as a quoted list, one item per label. Words that the text layer already contains are left out.</li>
 <li><strong>Single lines</strong> whose font does not tell which characters it shows are read from the page image.</li>
 <li>The language is detected from the document's text, then from the language stated in the PDF, and otherwise by trying the installed languages. Set <code>--ocr-language</code> to choose it yourself. If the language data is not installed, the report says so.</li>
-<li>Runs locally with Tesseract. No page images or text leave your computer.</li>
+<li>OCR runs locally with Tesseract; no page images or text are sent to an OCR service. Opt-in Drive uploads
+contain the converted text and report excerpts, including OCR results.</li>
 <li>The report records the mean confidence and lists low-confidence words (&lt; 60%). Mean confidence below 85% is a warning, below 60% critical.</li>
 <li>Limits: labels on maps and photographs are often incomplete, tables without ruled lines are recognised only when their columns are clear, a cell that covers several columns or rows has its text in the first one, and italics and links are not recognised. Always proof-read OCR text.</li>
 </ul>
@@ -70,11 +71,16 @@ pdfplumber scrambles sideways text. Either way the report lists the page as reco
 <li>If primary extraction loses every word on a short native-text page, the text layer is tried.
 When primary output contains critically corrupted characters, the text layer is used only if it
 is cleaner and retains at least 90% of both native and primary-output words. This fallback loses
-formatting and is reported for review; word overlap does not guarantee correctness.</li>
+formatting and is reported for review; word overlap does not guarantee correctness.
+Lines read by OCR are put in before this check, so a page with one unreadable font keeps its
+structure. Wrong letters that the text layer shows for unknown characters also count as corrupted,
+so without OCR such a text layer is not treated as cleaner.</li>
 <li>Links that the primary engine attached to the wrong text are moved to their exact anchor text.</li>
 <li>Table rows split by a literal <code>|</code> are escaped when pdfplumber confirms the cell contents.</li>
 <li>If column blocks are out of order, the page is re-extracted in column mode and used only if order improves without losing text.</li>
-<li>If the primary engine crashes, all pages fall back to pdfplumber and the failure is reported.</li>
+<li>If an installed primary engine raises an extraction error, all pages fall back to pdfplumber and the failure is
+reported. A missing or empty primary-engine package instead fails before conversion with an installation error;
+it is not silently treated as a successful fallback.</li>
 <li>Tables found by pdfplumber but missing in the Markdown are <em>not</em> inserted automatically (to avoid duplicating text);
 a ready-made Markdown table is included in the report as a suggested correction.</li>
 </ul>

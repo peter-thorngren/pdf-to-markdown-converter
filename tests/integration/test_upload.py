@@ -12,7 +12,7 @@ from pdfmd.drive.uploader import MARKDOWN_MIME, DriveUploader
 from pdfmd.models import BatchSummary, OutcomeKind, SourceDocument
 from pdfmd.output.directories import OutputLayout
 from pdfmd.pipeline import BatchOptions, BatchProcessor, exit_code_for
-from pdfmd.utils.errors import UploadError
+from pdfmd.utils.errors import OutputWriteError, UploadError
 from tests.fakes import FOLDER, PDF, FakeDownloader, FakeDrive, FakeHttpError, FakeItem, FakeMedia
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures"
@@ -130,6 +130,26 @@ def test_failed_conversion_uploads_only_report(drive: FakeDrive, tmp_path: Path)
     assert failed.outcome == OutcomeKind.FAILED and failed.converted_path is None
     assert len(failed.drive_upload_ids) == 1
     assert drive.items[failed.drive_upload_ids[0]].name == failed.report_path.name
+
+
+def test_unverified_failure_report_is_not_uploaded(
+    drive: FakeDrive, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive.items["FILE_A_0001"].content = b"%PDF-1.4 broken"
+    verify = BatchProcessor._verify
+
+    def reject_failure_report(converted: Path | None, report: Path, key: str) -> None:
+        if converted is None:
+            raise OutputWriteError("Failure report verification failed")
+        verify(converted, report, key)
+
+    monkeypatch.setattr(BatchProcessor, "_verify", staticmethod(reject_failure_report))
+    _, summary = run_batch(drive, tmp_path, uploader(drive))
+    failed = next(r for r in summary.results if r.source.drive_file_id == "FILE_A_0001")
+    assert failed.outcome == OutcomeKind.FAILED and failed.report_path is None
+    assert not failed.drive_upload_ids
+    assert "output" not in children(drive, ROOT)
+    assert summary.uploaded == 1 and exit_code_for(summary) == 1
 
 
 def test_upload_failure_keeps_local_output(drive: FakeDrive, tmp_path: Path) -> None:

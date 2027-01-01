@@ -50,9 +50,11 @@ REQUIRED = [
     "rich",
     "pydantic",
     "pydantic-settings",
+    "numpy",
     "google-api-python-client",
     "google-auth",
     "google-auth-oauthlib",
+    "google-auth-httplib2",
 ]
 OPTIONAL = ["pytesseract", "Pillow"]
 
@@ -69,9 +71,9 @@ def run_health(settings: Settings, *, network: bool = False) -> HealthReport:
         Check(name="Application version", status=Status.OK, detail=f"pdfmd {__version__}"),
         Check(
             name="Python version",
-            status=Status.OK if sys.version_info >= (3, 12) else Status.FAIL,
+            status=Status.OK if (3, 12) <= sys.version_info < (3, 14) else Status.FAIL,
             detail=platform.python_version()
-            + ("" if sys.version_info >= (3, 12) else " (3.12+ required)"),
+            + ("" if (3, 12) <= sys.version_info < (3, 14) else " (Python 3.12 or 3.13 required)"),
         ),
         Check(
             name="Operating system",

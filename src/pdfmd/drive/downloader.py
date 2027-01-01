@@ -2,8 +2,9 @@
 
 Each batch gets a private temporary directory (mode 0700). A PDF is
 downloaded, size- and header-checked, handed to the converter, and deleted
-after both output files are verified, unless ``retain_downloads`` is set, in
-which case it is moved to ``<output>/downloads/`` for troubleshooting.
+after conversion/local writing, before upload, unless ``retain_downloads`` is
+set, in which case it is moved to ``<output>/downloads/`` for troubleshooting.
+Disposal also runs after processing errors.
 """
 
 from __future__ import annotations

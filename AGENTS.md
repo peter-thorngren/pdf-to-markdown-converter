@@ -13,11 +13,13 @@ These rules are **non-negotiable**. Read `KNOWLEDGE.md` before changing anything
 3. **Tokens with other scopes are rejected** (`drive/auth.py::_check_scopes`).
 4. **All output is written locally first.** Converted Markdown, reports, manifests and
    logs are written under the local output directory. The only remote copy is the
-   opt-in `--upload` of the verified Markdown pair to the `output` subfolder next to
-   the source PDF in Drive (`drive/uploader.py`). No other cloud storage, no external
+   opt-in `--upload` of the verified Markdown pair (or only the verified failure report)
+   to the configured Drive subfolder (default `output`) next to the source PDF
+   (`drive/uploader.py`). No other cloud storage, no external
    document-processing or AI APIs, no telemetry. OCR stays local.
-5. **Two files per processed PDF**, written as a pair through `output.writer`
-   (atomic, overwrite-protected). Never write output files directly.
+5. **Two files per successful or partial conversion**, written as a pair through
+   `output.writer` (atomic, overwrite-protected). Failed conversions write only a
+   report when possible, through the same writer. Never write output files directly.
 6. **No misleading output.** Never write a converted file for a failed conversion;
    partial conversions must carry the partial banner and `Failed quality checks`.
 7. **Never commit secrets or personal documents**: credentials, tokens, `.env`,
@@ -28,7 +30,7 @@ These rules are **non-negotiable**. Read `KNOWLEDGE.md` before changing anything
 
 ```bash
 pip install -e ".[dev]"
-ruff check src tests && ruff format --check src tests
+ruff check src tests scripts && ruff format --check src tests scripts
 mypy
 pytest --cov=pdfmd --cov-fail-under=85
 pdfmd test

@@ -11,13 +11,16 @@ behaviour, decisions or limitations change.
 
 ## 1. Project overview
 
-`pdfmd` (PDF to Markdown Converter) is a Python 3.12+ CLI that converts PDFs from a
+`pdfmd` (PDF to Markdown Converter) is a Python 3.12/3.13 CLI that converts PDFs from a
 user-specified Google Drive folder (or the local disk) into Markdown. For every
-processed PDF it writes two local files:
+successful or partial conversion it writes two local files:
 
 1. `output/<name>/converted/<name>.md`: the converted content, with provenance front matter.
 2. `output/<name>/reports/<name>_conversion_report.md`: a quality report with findings,
    excerpts, recovery status and recommended corrections.
+
+Failed conversions write only a report when possible, through the same paired writer.
+Partial converted files carry a warning banner and *Failed quality checks*.
 
 Version: 1.0.0. Licence: AGPL-3.0-or-later (required by the PyMuPDF dependency).
 
@@ -37,7 +40,8 @@ cli.py ──► pipeline.BatchProcessor ──► Fetcher (LocalFetcher | drive
 * `conversion/`, `quality/` and `output/` never import Drive or Google modules
   (enforced by `tests/integration/test_drive.py::test_output_modules_never_import_drive`).
 * `pipeline.Fetcher` is a protocol: a context manager yielding a local PDF path.
-  `DriveFetcher` downloads into a private temp dir and deletes after verified output.
+  `DriveFetcher` downloads into a private temp dir and disposes the PDF after local
+  processing (also on errors), before upload. The per-run directory is cleaned up at batch end.
 * Data models are Pydantic (`models.py`): `Issue`, `PageAnalysis`, `PageResult`,
   `ConversionResult`, `SourceDocument`, `DocumentResult`, `BatchSummary`.
 
@@ -79,7 +83,10 @@ licence from Artifex would be needed for closed-source distribution.
   by name + folder MIME type and created if missing (cached per run). An existing file
   with the same name is updated (`files().update`), never duplicated. Skipped
   documents are not uploaded; failure reports are. Upload errors never touch local
-  output; they set `DocumentResult.upload_error` and make the exit code 1. Drive
+  output; they set `DocumentResult.upload_error` and make the exit code 1. Uploads
+  are separate API calls, not a remote transaction: one file can change before
+  the other fails. Report-only uploads never delete stale remote converted files.
+  Drive
   query strings escape `\` and `'` (`client._quote`). The relative report link in the
   converted Markdown points at the local layout and does not resolve in Drive.
 * Folder IDs and URLs (`/folders/<id>`, `/u/N/folders/<id>`, `open?id=<id>`) accepted.
@@ -101,8 +108,9 @@ output/
 ```
 
 * Default `./output` (relative to cwd), overridable with `--output`/config/env.
-* Paired atomic write (`output/writer.py`): temp files in target dirs → fsync →
-  backup existing → `os.replace` → on failure restore backups and delete temps.
+* Paired write (`output/writer.py`): temp files in target dirs → fsync →
+  backup existing → individual atomic `os.replace` calls → on write errors attempt
+  to restore backups and delete temps. Not a single crash-proof filesystem transaction.
 * Free-space check (needed × 2 + 5 MB), writability probe, traversal guard
   (`ensure_within`), verification read-back of `pdfmd_source_key` before cleanup.
 * Each source PDF has its own output folder. The converted Markdown and report are
@@ -115,7 +123,9 @@ output/
 ## 6. Configuration reference
 
 Precedence: CLI > `PDFMD_*` env > `.env` > TOML (`--config`, `PDFMD_CONFIG_FILE`,
-`./pdfmd.toml`, `<user config dir>/pdfmd/config.toml`) > defaults.
+`./pdfmd.toml`, `<user config dir>/config.toml`) > defaults. The user config
+directory already includes `pdfmd`. Relative paths resolve from cwd, not the TOML
+file's location; `~` is expanded in configured paths.
 
 | Key | Default |
 |---|---|
@@ -132,6 +142,9 @@ Precedence: CLI > `PDFMD_*` env > `.env` > TOML (`--config`, `PDFMD_CONFIG_FILE`
 | credentials_file / token_file | `<user config dir>/credentials.json` / `token.json` |
 
 `pdfmd config show` prints values; credentials are shown only as path + present/missing.
+Dry runs suppress file logging, download temp setup, conversion, manifests and uploads.
+They do not require a working primary conversion engine. Drive discovery still uses
+OAuth/Drive APIs and may refresh and save an expired cached token.
 
 ## 7. Conversion pipeline
 
@@ -145,7 +158,7 @@ wrong and coverage not worse; the PDF text layer instead of pdfplumber on rotate
 links on the wrong text are unwrapped, then every link is attached to its exact anchor text,
 using the preceding words to pick between repeated anchors; table rows split by a literal `|`
 are escaped when pdfplumber confirms the cells) → 6. Report →
-7. Save → 8. Clean up.
+7. Save and verify → 8. Dispose downloaded PDF → 9. Optional upload.
 
 Post-processing (`conversion/markdown.py`): strip bold inside headings, blank lines
 around headings, `- 1 Item` → `1. Item` for sequential runs, tight lists, ligature
@@ -186,10 +199,13 @@ A completed extraction is never automatically "accurate"; reports state the limi
 
 `sanitize_stem`: drop `.pdf`, NFC, replace `<>:"/\|?*` and control chars, remove `..`,
 collapse whitespace/underscores to `_`, trim `._-`, prefix Windows reserved names
-with `_`, max 80 chars and 200 bytes (the stem appears twice in each path; Windows limits paths to 260), fallback `document`. Collisions within a batch (casefolded)
+with `_`, max 80 chars and 200 bytes (the stem appears twice in each path; keep
+the output root short because deeply nested paths can still exceed Windows limits),
+fallback `document`. Collisions within a batch (casefolded)
 → every member gets its own folder with `_<sha256(source_id)[:6]>` appended.
 `source_id` = `gdrive:<fileId>` or `local:<absolute posix path>`. Front matter stores `pdfmd_source_key`
-= `sha256(source_id)[:16]` (no local paths leak into files).
+= `sha256(source_id)[:16]` (the key contains no local path; reports separately
+include source/output paths for diagnostics).
 
 ## 10. Error handling
 
@@ -197,7 +213,8 @@ Stage-specific exceptions (`utils/errors.py`): `DriveError` family (auth 3,
 access 4), `DownloadError`, `ConversionError`, `QualityCheckError`, `OutputError`
 family (5). Batch continues on per-document failures; failure reports are written
 when possible; completed outputs are never removed by later failures. CLI exit codes:
-0 ok, 1 documents failed/partial, 2 usage/config, 3 auth, 4 Drive, 5 output, 130 interrupt.
+0 ok, 1 documents failed/partial or upload failed (also failed health/self-test),
+2 usage/config, 3 auth, 4 Drive, 5 output, 130 interrupt.
 
 ## 11. Security decisions
 
@@ -206,8 +223,12 @@ when possible; completed outputs are never removed by later failures. CLI exit c
   writes to Drive needs careful review.
 * Tokens stored in user config dir with 0600 (dir 0700), atomic write; never in repo.
 * Log redaction filter for tokens/secrets; `config show` never prints secrets.
-* No document content sent anywhere; OCR is local; `pdfmd test` blocks sockets.
-* Temp downloads in `mkdtemp` (0700), deleted after verified output and on errors.
+* OCR is local; no external OCR/AI services or telemetry. Opt-in Drive uploads contain
+  document text, excerpts and local output paths in reports; other output stays local.
+  `pdfmd test` blocks sockets.
+* Temp downloads in `mkdtemp` (0700 where supported), disposed after local processing
+  and on errors. Retention/removal errors are logged; hard termination or filesystem
+  errors can leave temporary files.
 * `.gitignore` excludes credentials, tokens, `.env`, `/output/`, downloads, logs and
   all PDFs except synthetic fixtures; `scripts/check_secrets.py` runs in tests and CI.
 * Manifests contain metadata only (names, paths, counts), never document text.
@@ -229,8 +250,8 @@ when possible; completed outputs are never removed by later failures. CLI exit c
 
 * Automated tests use fully mocked Drive APIs, so live account, sharing, consent and
   Drive-policy behaviour is not exercised in CI. A live read/download/conversion/
-  upload run was verified on 2026-12-19; still run `pdfmd health --network` to verify
-  the active account and folder permissions before production use.
+  upload run was verified on 2026-12-19; `pdfmd health --network` tests general Drive
+  connectivity only, not a selected folder's read/write permissions.
 * Images and vector diagrams are detected and reported, not extracted or described.
 * Math is kept as flattened text, not LaTeX.
 * OCR rebuilds headings, lists, contents, bold print and tables from the image and word positions.
@@ -329,6 +350,13 @@ documents (`--overwrite`).
 * 2027-01-01: Combined the two lines of work above. Lines read by OCR are put in before that
   check, so a page with one unreadable font keeps its structure. Without OCR, a text layer that
   gives wrong letters for unknown characters no longer counts as cleaner.
+* 2027-01-01: Reconciled documentation, examples and agent rules with failed/report-only
+  output, optional upload privacy, non-atomic remote uploads, download disposal order,
+  rollback/crash limitations, config path resolution and CI behavior. Dry runs now avoid
+  file logs and download temp setup and do not require the primary engine; OAuth refresh
+  remains possible for Drive discovery. Health rejects Python versions outside 3.12/3.13
+  and checks all required distributions. Failure reports are verified before upload.
+  The HTML checker now validates the OAuth page as well as its links and anchors.
 
 ## 16. Future improvements
 

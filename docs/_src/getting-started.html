@@ -31,7 +31,7 @@ output exists, add <code>--overwrite</code>:</p>
 <li>Create a Desktop OAuth client and save it as described in <a href="configuration.html#google-oauth">Configuration</a>.</li>
 <li>Authenticate once (opens your browser; read/write Drive access is requested):
 <pre><code>pdfmd auth login</code></pre></li>
-<li>Preview what would be converted, without downloading or writing anything:
+<li>Preview what would be converted, without PDF downloads, conversion output or uploads (authentication may refresh and save the cached token):
 <pre><code>pdfmd convert --folder "https://drive.google.com/drive/folders/&lt;FOLDER_ID&gt;" --dry-run</code></pre></li>
 <li>Convert (top level only by default; add <code>--recursive</code> for subfolders):
 <pre><code>pdfmd convert --folder &lt;FOLDER_ID&gt; --recursive --output "/Users/me/Documents/ConvertedPDFs"</code></pre></li>
@@ -42,6 +42,8 @@ output exists, add <code>--overwrite</code>:</p>
 verified, and then the temporary PDF is deleted. With <code>--upload</code>, only that verified pair is copied to
 an idempotently reused <code>output</code> folder next to the source PDF. Local manifests, logs and retained downloads
 are never uploaded, and the source PDF is never modified, moved or deleted.</p>
+<p>A failed conversion writes only a report when possible; with <code>--upload</code>, only that verified report
+is uploaded. A partial conversion writes both files but marks the converted file with a warning banner.</p>
 
 <h2>5. Automate</h2>
 <p>Use <code>--json</code> for machine-readable output and check the exit code (see

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -97,6 +98,27 @@ def test_check_docs_detects_problems(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert any("missing page" in p for p in problems)
     assert any("broken link" in p for p in problems)
     assert any("doctype" in p for p in problems)
+
+
+def test_check_docs_validates_oauth_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mod = _load("check_docs")
+    docs = tmp_path / "docs"
+    shutil.copytree(ROOT / "docs", docs)
+    monkeypatch.setattr(mod, "DOCS", docs)
+    oauth = docs / "oauth-clients.html"
+    oauth.write_text(
+        oauth.read_text(encoding="utf-8").replace(
+            "</main>", "<div></main><a href='index.html#missing-anchor'>broken</a>"
+        ),
+        encoding="utf-8",
+    )
+    problems = mod.check()
+    assert any("oauth-clients.html: unexpected" in p for p in problems)
+    assert any(
+        "oauth-clients.html: missing anchor index.html#missing-anchor" in p for p in problems
+    )
+    oauth.unlink()
+    assert "missing page oauth-clients.html" in mod.check()
 
 
 def test_no_secrets_in_repository() -> None:

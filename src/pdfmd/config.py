@@ -4,7 +4,8 @@ Precedence (highest first): CLI options > environment variables (``PDFMD_*``)
 > ``.env`` file > TOML config file > built-in defaults.
 
 The TOML file is located via ``PDFMD_CONFIG_FILE`` or, if unset, ``./pdfmd.toml``
-and then ``<user config dir>/pdfmd/config.toml``.
+and then ``<user config dir>/config.toml`` (the user config directory already
+includes ``pdfmd``).
 """
 
 from __future__ import annotations

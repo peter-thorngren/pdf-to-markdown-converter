@@ -60,6 +60,7 @@ newly downloaded Desktop client before logging in again.</p>
 <table>
 <thead><tr><th>Message</th><th>Cause and remedy</th></tr></thead>
 <tbody>
+<tr><td>PyMuPDF4LLM has no to_markdown conversion engine</td><td>Use Python 3.12 or 3.13 and reinstall with <code>pip install -e ".[ocr]"</code> in that environment. Python 3.14+ is unsupported; an empty placeholder package cannot convert PDFs. Check <code>pdfmd health</code> and <code>pdfmd test</code>.</td></tr>
 <tr><td>… is encrypted and requires a password</td><td>Save an unprotected copy and convert that.</td></tr>
 <tr><td>Malformed PDF / contains no pages / not a PDF file</td><td>The file is damaged or mislabelled. Open it in a viewer and "print to PDF" to repair.</td></tr>
 <tr><td>Scanned page (critical)</td><td>Install Tesseract and re-run with <code>--ocr --overwrite</code>.</td></tr>
@@ -87,4 +88,5 @@ newly downloaded Desktop client before logging in again.</p>
 <pre><code>pdfmd convert-file --input file.pdf --verbose
 PDFMD_WRITE_LOG_FILE=true pdfmd convert --folder FOLDER_ID   # JSON log in output/logs/pdfmd.log
 pdfmd convert --folder FOLDER_ID --keep-pdfs                 # keep the downloaded PDFs for inspection</code></pre>
-<p>Logs never contain OAuth tokens or client secrets; a redaction filter removes anything that looks like one.</p>
+<p>The log redaction filter removes common token and client-secret patterns. Diagnostics can still contain
+filenames, local paths and other sensitive context; review them before sharing and never paste credential files.</p>

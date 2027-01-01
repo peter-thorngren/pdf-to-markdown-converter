@@ -18,8 +18,8 @@ Choose <em>Desktop app</em> when Google Cloud asks for the OAuth client applicat
 </table>
 
 <p>The client file and the user token have different roles. Replacing the client file does not grant
-access to a Drive account, and copying an authorized-user token to a different machine is not a
-substitute for completing the login flow there.</p>
+access to a Drive account. A copied user token can grant access on another machine, so treat it as a
+secret and prefer a fresh login there; use only an approved secure provisioning mechanism for headless use.</p>
 
 <h2 id="create-client">Create a Desktop OAuth client</h2>
 <ol>
@@ -145,7 +145,8 @@ pdfmd health --network
 pdfmd auth logout</code></pre>
 <ul>
 <li><strong>Status:</strong> checks local file presence, validity, refreshability and exact scope.</li>
-<li><strong>Health:</strong> <code>--network</code> performs a real Drive API connectivity check.</li>
+<li><strong>Health:</strong> <code>--network</code> performs a real Drive API list request. It does not check
+the permissions of a particular folder or prove upload rights.</li>
 <li><strong>Logout:</strong> deletes only the local <code>token.json</code>; it does not delete OAuth
 clients, revoke a grant in Google, or change Drive files.</li>
 <li><strong>Revoke:</strong> remove pdfmd's access from the signed-in Google account's third-party

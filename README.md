@@ -32,7 +32,8 @@ for the languages of your documents, for example Swedish. See `docs/installation
 ```bash
 git clone https://github.com/peter-thorngren/pdf-to-markdown-converter.git
 cd pdf-to-markdown-converter
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python -m venv .venv
+source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -e ".[ocr]"        # or ".[dev]" for development
 pdfmd test
 ```
@@ -49,7 +50,7 @@ pdfmd convert-file --input scan.pdf --ocr           # read scanned pages and fig
 pdfmd auth login
 pdfmd convert --folder FOLDER_ID_OR_URL
 pdfmd convert --folder FOLDER_ID --output "/Users/me/Documents/ConvertedPDFs" --recursive
-pdfmd convert --folder FOLDER_ID --dry-run          # preview, writes nothing
+pdfmd convert --folder FOLDER_ID --dry-run          # preview, no downloads or conversion output
 pdfmd convert --folder FOLDER_ID --upload           # also upload Markdown to <PDF folder>/output in Drive
 
 # Diagnostics
@@ -79,8 +80,11 @@ Each PDF gets a folder named after its sanitized filename. Duplicate names get a
 suffix from the Drive file ID (`Annual_Report_a1b2c3/`).
 Existing files are never overwritten without `--overwrite`. See
 [`examples/sample-output/`](examples/sample-output/) for a real converted file and report.
+Successful and partial conversions write both files; failed conversions write only a
+report when possible, never a misleading converted file. Partial files carry a warning banner.
 With Drive conversion, `--upload` copies only the verified Markdown/report pair;
-manifests, logs and retained PDFs remain local.
+for failed conversions it copies only the verified report. Manifests, logs and retained
+PDFs remain local. The two Drive files are uploaded separately, not as an atomic remote pair.
 
 ## Documentation
 
@@ -94,7 +98,7 @@ Project knowledge: [`KNOWLEDGE.md`](KNOWLEDGE.md). Rules for AI agents: [`AGENTS
 
 ```bash
 pip install -e ".[dev]"
-ruff check src tests && ruff format --check src tests
+ruff check src tests scripts && ruff format --check src tests scripts
 mypy
 pytest --cov=pdfmd --cov-fail-under=85
 python scripts/build_docs.py --check && python scripts/check_docs.py

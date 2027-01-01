@@ -56,7 +56,7 @@ pdfmd test --json</code></pre>
 pytest                                   # all tests
 pytest --cov=pdfmd --cov-report=term     # with coverage (CI requires ≥ 85%)
 pytest -m "not ocr"                      # skip tests that need Tesseract
-ruff check src tests &amp;&amp; ruff format --check src tests
+ruff check src tests scripts &amp;&amp; ruff format --check src tests scripts
 mypy
 python scripts/build_docs.py --check     # docs are up to date
 python scripts/check_docs.py             # HTML structure and links
@@ -68,6 +68,7 @@ python scripts/check_secrets.py          # no credentials in the repository</cod
 <tbody>
 <tr><td>Unit (text, Markdown, naming, output writer, config, retry, logging, quality, reports)</td><td><code>tests/unit/</code></td></tr>
 <tr><td>Conversion regression and difficult cases</td><td><code>tests/integration/test_conversion.py</code></td></tr>
+<tr><td>Extraction, output and CLI regression fixes</td><td><code>tests/integration/test_regressions.py</code></td></tr>
 <tr><td>Swedish layout, OCR of scans, tables and figures</td><td><code>tests/integration/test_swedish.py</code></td></tr>
 <tr><td>Batch pipeline, filesystem, partial failures</td><td><code>tests/integration/test_pipeline.py</code></td></tr>
 <tr><td>Google Drive mock tests and scope checks</td><td><code>tests/integration/test_drive.py</code></td></tr>
@@ -104,8 +105,9 @@ calls, that uploads reuse the correct folder and update instead of duplicating, 
 Local conversion is also tested with networking disabled.</p>
 
 <h2>Continuous integration</h2>
-<p>GitHub Actions (<code>.github/workflows/ci.yml</code>) runs on Linux, macOS and Windows with Python 3.12 and 3.13:
-installation, Ruff, mypy, the test suite with coverage, <code>pdfmd test</code>, documentation validation and the secret scan.
+<p>GitHub Actions (<code>.github/workflows/ci.yml</code>) runs the test suite with coverage,
+<code>pdfmd test</code> and <code>pdfmd health</code> on Linux, macOS and Windows with Python 3.12 and 3.13.
+A separate Linux/Python 3.12 job runs Ruff, mypy, documentation validation and the secret scan.
 CI never needs personal Google credentials.</p>
 <footer class="page-footer">
   <span>pdfmd 1.0.0 · Local-first output; Drive upload is opt-in.</span>

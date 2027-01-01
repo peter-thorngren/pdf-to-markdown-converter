@@ -25,7 +25,8 @@ LIMITATIONS = (
     "and with an independent parser (pdfplumber). It can detect missing words, lost tables, "
     "missing links, undecodable characters, scanned pages and structural anomalies, but it "
     "**cannot** confirm that wording, numbers, table cell alignment, reading order or heading "
-    "levels are semantically correct, and it cannot see content inside images. A result of "
+    "levels are semantically correct. Optional local OCR can recover text inside images, "
+    "but its output and confidence scores still require review. A result of "
     "*Passed* means no problems were detected, not that the conversion is guaranteed to be "
     "accurate. Review important documents against the original PDF."
 )

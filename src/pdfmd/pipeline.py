@@ -1,4 +1,4 @@
-"""Batch orchestration: Download -> Convert -> Report -> Save -> Upload -> Clean up.
+"""Batch orchestration: Download -> Convert -> Report -> Save -> Dispose PDF -> Upload.
 
 Every document is processed independently; a failure in one never stops the
 batch and never removes completed output of another document.
@@ -276,7 +276,9 @@ class BatchProcessor:
                 diagnostics=[f"pdfmd {__version__}", f"source id: {source.source_id}"],
             )
             _, report_path = write_pair(plan, None, report_md)
+            self._verify(None, report_path, source_key(source.source_id))
         except OutputError as write_exc:
+            report_path = None
             log.error("Could not write failure report for %s: %s", source.name, write_exc)
         result = self._failed(source, stage, error, started)
         result.report_path = report_path

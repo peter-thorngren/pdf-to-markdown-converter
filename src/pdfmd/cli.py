@@ -2,7 +2,7 @@
 
 Exit codes:
     0  success (all documents converted, possibly with warnings, or skipped)
-    1  one or more documents failed or were only partially converted
+    1  one or more documents failed, were only partially converted, or failed to upload
        (also: ``pdfmd test``/``pdfmd health`` found a failure)
     2  usage or configuration error
     3  Google Drive authentication error
@@ -18,6 +18,7 @@ import json
 import sys
 import time
 from collections.abc import Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
@@ -211,7 +212,8 @@ def _run_batch(
         settings.logs_subdir,
     )
     configure_ocr(settings.tesseract_cmd)
-    require_primary_engine()
+    if not dry_run:
+        require_primary_engine()
     options = BatchOptions(
         overwrite=settings.overwrite,
         dry_run=dry_run,
@@ -406,6 +408,7 @@ def convert_file(
     try:
         settings = _settings(
             verbose,
+            write_log_file=False if dry_run else None,
             output_dir=output,
             overwrite=overwrite,
             ocr=ocr,
@@ -457,6 +460,7 @@ def convert(
     try:
         settings = _settings(
             verbose,
+            write_log_file=False if dry_run else None,
             output_dir=output,
             overwrite=overwrite,
             ocr=ocr,
@@ -491,7 +495,8 @@ def convert(
             if settings.drive_upload
             else None
         )
-        with DriveFetcher(client, temp_root=settings.temp_dir, retain_dir=retain) as fetcher:
+        drive_fetcher = DriveFetcher(client, temp_root=settings.temp_dir, retain_dir=retain)
+        with nullcontext(drive_fetcher) if dry_run else drive_fetcher as fetcher:
             summary = _run_batch(
                 settings, sources, fetcher, dry_run=dry_run, json_out=json_out, uploader=uploader
             )

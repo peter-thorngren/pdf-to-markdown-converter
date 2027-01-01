@@ -10,9 +10,9 @@ the conversion, quality and local-output modules never import Drive or Google li
 <li><strong>Validate</strong>: converted words are compared with the PDF's text layer; column order is checked.</li>
 <li><strong>Recover</strong>: column-aware re-extraction, pdfplumber fallback, link re-attachment, repairs checked against the PDF text layer, optional OCR of scanned pages and figures.</li>
 <li><strong>Report</strong>: 14 page detectors and two document-level detectors produce findings with recommendations; the document is classified.</li>
-<li><strong>Save</strong>: both Markdown files are written atomically into the PDF's own local output folder and verified.</li>
-<li><strong>Upload</strong> (optional, <code>--upload</code>): only the verified local pair is copied to an <code>output</code> subfolder next to the PDF in Drive.</li>
-<li><strong>Clean up</strong>: the temporary PDF is deleted unless retention was requested.</li>
+<li><strong>Save</strong>: both Markdown files are written through the paired writer into the PDF's own local output folder and verified. Failed conversions write only a report when possible.</li>
+<li><strong>Dispose download</strong>: the temporary PDF is deleted or retained locally, including after processing errors.</li>
+<li><strong>Upload</strong> (optional, <code>--upload</code>): only the verified local pair (or verified failure report) is copied to an <code>output</code> subfolder next to the PDF in Drive. The per-run temp directory is cleaned up when the batch ends.</li>
 </ol>
 
 <h2>Package layout</h2>
@@ -20,7 +20,7 @@ the conversion, quality and local-output modules never import Drive or Google li
 ├── cli.py              Typer CLI, progress reporting, exit codes
 ├── config.py           Pydantic Settings (TOML, env, .env, CLI overrides); Drive scope constant
 ├── models.py           Pydantic data models (issues, results, batch summary)
-├── pipeline.py         Batch orchestration: download → convert → report → save → upload → clean up
+├── pipeline.py         Batch orchestration: download → convert → report → save → dispose PDF → upload
 ├── health.py           pdfmd health
 ├── capabilities.py     pdfmd capabilities (runtime-probed)
 ├── selftest.py         pdfmd test (bundled PDF, sockets blocked)
@@ -59,8 +59,9 @@ the conversion, quality and local-output modules never import Drive or Google li
 subfolder and creates or updates the uploaded Markdown files.</li>
 <li><strong>Stage-specific errors.</strong> Download, conversion, quality-check and local-write failures raise different
 exception types, so the batch summary reports exactly which stage failed.</li>
-<li><strong>Output as a unit.</strong> The converted file and its report are written together; either both are current or
-the previous pair is restored.</li>
+<li><strong>Output as a unit.</strong> The converted file and its report use a paired writer with individual atomic
+renames and rollback on write errors, not a single crash-proof filesystem transaction. Failed conversions
+write only a report. Drive uploads are separate, non-atomic API operations.</li>
 <li><strong>Provenance.</strong> Every output file carries a <code>pdfmd_source_key</code> (a hash of the Drive file ID or local path)
 so pdfmd never overwrites a file that belongs to a different source.</li>
 <li><strong>No hidden network use.</strong> Network access is used only for Google OAuth and explicit Drive
@@ -73,7 +74,7 @@ discovery, download and optional upload API calls.
 <thead><tr><th>Stage</th><th>Examples</th><th>Behaviour</th></tr></thead>
 <tbody>
 <tr><td>Discovery</td><td>Bad folder ID, 404, 401, 403</td><td>Abort with exit code 3 or 4 before any download.</td></tr>
-<tr><td>Download</td><td>Network drop, rate limit, incomplete file, HTML instead of PDF</td><td>Retried with exponential backoff; on final failure a failure report is written and the batch continues.</td></tr>
+<tr><td>Download</td><td>Network drop, rate limit, incomplete file, HTML instead of PDF</td><td>Transient transport/API errors are retried with exponential backoff. Size/header checks run after download. On failure a report is written when possible; an overwrite download failure preserves an earlier converted/report pair. The batch continues.</td></tr>
 <tr><td>Conversion</td><td>Malformed, encrypted, empty PDF</td><td>Failure report, no converted file, batch continues.</td></tr>
 <tr><td>Quality check</td><td>Detector crash</td><td>Reported as <code>quality-check</code> failure with a failure report.</td></tr>
 <tr><td>Local write</td><td>Permission denied, disk full, verification mismatch</td><td>Rolled back; reported as <code>local-write</code> failure; completed files of other documents are kept.</td></tr>

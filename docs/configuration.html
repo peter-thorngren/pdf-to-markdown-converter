@@ -47,7 +47,7 @@
 <li>Built-in defaults</li>
 </ol>
 <p>The TOML file is taken from <code>--config PATH</code>, otherwise <code>PDFMD_CONFIG_FILE</code>, otherwise
-<code>./pdfmd.toml</code>, otherwise <code>&lt;user config dir&gt;/pdfmd/config.toml</code>. The user config directory is
+<code>./pdfmd.toml</code>, otherwise <code>&lt;user config dir&gt;/config.toml</code>. The user config directory is
 <code>~/.config/pdfmd</code> on Linux, <code>~/Library/Application Support/pdfmd</code> on macOS and
 <code>%APPDATA%\pdfmd</code> on Windows. Run <code>pdfmd config show</code> to see the effective values (no secrets are ever shown).</p>
 
@@ -81,6 +81,11 @@
 </tbody>
 </table>
 <p>Google Drive access is fixed to the read/write <code>drive</code> scope; it is a constant, not a setting.</p>
+<p>Relative paths are relative to the current working directory, not the TOML file's directory.
+<code>~</code> is expanded in configured file/directory paths. Blank <code>temp_dir</code> and
+<code>tesseract_cmd</code> values use their defaults. Subfolder settings must be single plain names,
+not paths. Use <code>--no-upload</code>, <code>--no-ocr</code> or <code>--no-overwrite</code> to override
+enabled settings for one conversion run. <code>convert-file</code> never uploads, even if <code>drive_upload</code> is enabled.</p>
 
 <h3>Example <code>pdfmd.toml</code></h3>
 <pre><code>output_dir = "/Users/me/Documents/ConvertedPDFs"

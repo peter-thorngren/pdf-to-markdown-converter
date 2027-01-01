@@ -15,6 +15,7 @@ REQUIRED = [
     "installation.html",
     "getting-started.html",
     "configuration.html",
+    "oauth-clients.html",
     "cli-reference.html",
     "architecture.html",
     "conversion.html",

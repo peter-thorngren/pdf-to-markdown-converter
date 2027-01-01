@@ -1,5 +1,5 @@
 # Example pdfmd configuration. Copy to ./pdfmd.toml (git-ignored) or to
-# <user config dir>/pdfmd/config.toml. All keys are optional.
+# <user config dir>/config.toml. All keys are optional.
 
 output_dir = "./output"
 converted_subdir = "converted"

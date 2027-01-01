@@ -27,13 +27,16 @@ export PDFMD_OUTPUT_DIR="$HOME/ConvertedPDFs"     # or output_dir in pdfmd.toml<
 ├── logs/                            optional: pdfmd.log when write_log_file = true
 └── downloads/                       optional: only with --keep-pdfs</code></pre>
 <p>Manifests, logs and retained downloads are auxiliary files; the two Markdown files per PDF are the deliverables.</p>
+<p>Successful and partial conversions write both Markdown files. Failed conversions write only a report when
+possible; partial converted files carry a warning banner. A failed overwrite download keeps an earlier converted/report pair.</p>
 
 <h2>Filename conventions</h2>
 <ul>
 <li><code>Annual Report.pdf</code> → <code>Annual_Report/converted/Annual_Report.md</code> and <code>Annual_Report/reports/Annual_Report_conversion_report.md</code>.</li>
 <li>Whitespace becomes <code>_</code>; characters invalid on Windows (<code>&lt;&gt;:"/\|?*</code> and control characters) are replaced;
 <code>..</code> sequences are removed; Windows reserved names (<code>CON</code>, <code>NUL</code>, <code>COM1</code>…) get a leading <code>_</code>;
-stems are limited to 80 characters (and 200 bytes), so paths stay within the Windows limit; Unicode letters are kept.</li>
+stems are limited to 80 characters (and 200 bytes) to reduce path length; a deeply nested output root can still
+exceed the Windows path limit, so keep it short. Unicode letters are kept.</li>
 <li>Every final path is resolved and checked to be inside the output directory (path-traversal protection).</li>
 </ul>
 
@@ -61,15 +64,18 @@ cannot be mistaken for current output, and the failure report replaces the old r
 <h2>Safe writing</h2>
 <ul>
 <li>Both files are written to temporary files in the destination folders, flushed to disk (<code>fsync</code>) and moved into place
-with an atomic rename. On any failure previous files are restored and temporary files removed.</li>
+with individual atomic renames. If a write or rename raises an error, pdfmd attempts to restore previous files and
+remove temporary files. The whole pair is not a single filesystem transaction; a hard crash can interrupt replacement.</li>
 <li>Free disk space is checked before writing (with a 5 MB margin). Writability is verified by creating a probe file.</li>
 <li>After writing, both files are read back and their provenance key verified before the temporary PDF is deleted.</li>
 </ul>
 
 <h2>Temporary files</h2>
-<p>Drive downloads go to a per-run directory created with <code>tempfile.mkdtemp</code> (mode 0700) inside the system temp
-directory or <code>temp_dir</code>. Each PDF is deleted as soon as its output is verified; the directory is removed at the end
-of the run, also after errors or Ctrl+C. <code>--keep-pdfs</code> moves PDFs to <code>&lt;output&gt;/downloads/</code> instead.</p>
+<p>Drive downloads go to a per-run directory created with <code>tempfile.mkdtemp</code> (mode 0700 where supported) inside the system temp
+directory or <code>temp_dir</code>. After conversion and local writing, the PDF is deleted or, with
+<code>--keep-pdfs</code>, moved to <code>&lt;output&gt;/downloads/</code>, before upload starts. This disposal also runs
+after processing errors. The directory is cleaned up at the end of the run, including after Ctrl+C.
+Retention/removal errors are logged; hard termination or filesystem errors can leave temporary files.</p>
 
 <h2>Permissions</h2>
 <p>You need write permission for the output directory and the temp directory. Run <code>pdfmd health</code> to check both.
@@ -104,3 +110,9 @@ without <code>--overwrite</code>) are not uploaded. Converting local files with 
 Manifests, logs and retained downloads are not uploaded. Because the Drive upload is flat, the converted file's
 relative report link reflects the local <code>converted/</code> and <code>reports/</code> layout and does not resolve
 inside the Drive <code>output</code> folder.</p>
+<p>For failed conversions, only the verified report is uploaded when available. Uploads are separate Drive API
+operations, not a remote transaction: one file may be updated even if the other upload fails. A report-only
+upload does not remove a previously uploaded converted file; consult the current report and rerun after fixing
+the source. pdfmd never deletes Drive files as part of conversion.</p>
+<p>Uploads contain document text and report excerpts, so enable them only for an appropriate destination.
+Reports also contain local output paths. No document content is sent to external OCR or AI services.</p>

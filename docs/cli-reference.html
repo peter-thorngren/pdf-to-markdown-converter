@@ -52,7 +52,7 @@
 <p>Show pdfmd, Python, PyMuPDF and PyMuPDF4LLM versions. Options: <code>--json</code>.</p>
 
 <h3><code>pdfmd convert --folder FOLDER</code></h3>
-<p>Download PDFs from a Google Drive folder and convert them locally; with <code>--upload</code> the Markdown is also uploaded back to Drive. <code>FOLDER</code> may be a folder ID
+<p>Download PDFs from a Google Drive folder and convert them locally; with <code>--upload</code> the converted Markdown and report are also uploaded back to Drive. <code>FOLDER</code> may be a folder ID
 or a URL such as <code>https://drive.google.com/drive/folders/&lt;ID&gt;</code>, <code>.../drive/u/0/folders/&lt;ID&gt;</code> or
 <code>https://drive.google.com/open?id=&lt;ID&gt;</code>. Shortcuts to PDFs and folders are followed; Google Docs/Sheets are ignored.</p>
 <pre><code>pdfmd convert --folder FOLDER_ID
@@ -79,7 +79,7 @@ pdfmd convert-file --input ./pdfs --recursive --output ./md</code></pre>
 <tr><td><code>--ocr-language</code></td><td>✓</td><td>✓</td><td>Tesseract language code(s), for example <code>swe</code> or <code>swe+eng</code>. Default <code>auto</code>: the document's own language.</td></tr>
 <tr><td><code>--upload / --no-upload</code></td><td>✓</td><td></td><td>Also upload the converted Markdown and report to an <code>output</code> subfolder next to each PDF in Drive (see <a href="local-output.html#drive-upload">Uploading to Google Drive</a>).</td></tr>
 <tr><td><code>--keep-pdfs / --no-keep-pdfs</code></td><td>✓</td><td></td><td>Keep downloaded PDFs in <code>&lt;output&gt;/downloads/</code>.</td></tr>
-<tr><td><code>--dry-run</code></td><td>✓</td><td>✓</td><td>List files and planned output paths; download and write nothing.</td></tr>
+<tr><td><code>--dry-run</code></td><td>✓</td><td>✓</td><td>List files and planned output paths; no PDF downloads, conversion output, file logs, temporary download directories or uploads. Drive discovery still requires authentication and network access; an expired token may be refreshed and saved.</td></tr>
 <tr><td><code>--verbose, -v</code></td><td>✓</td><td>✓</td><td>DEBUG logging (to stderr).</td></tr>
 <tr><td><code>--json</code></td><td>✓</td><td>✓</td><td>Print a JSON summary on stdout instead of progress output.</td></tr>
 </tbody>
@@ -87,6 +87,9 @@ pdfmd convert-file --input ./pdfs --recursive --output ./md</code></pre>
 <p>During a batch the CLI shows files discovered, the current file, completed/failed counts, warnings, elapsed time
 and the local output directory, followed by a summary table. With <code>--upload</code>, a successful upload does not
 include batch manifests, logs or retained PDF downloads; those files remain local.</p>
+<p>Failed conversions write and, with <code>--upload</code>, upload only a verified failure report when possible.
+Dry runs plan paths without requiring a working conversion engine. Global options must precede the command:
+<code>pdfmd --config settings.toml convert-file --input report.pdf</code>.</p>
 
 <h3><code>pdfmd health</code></h3>
 <p>Check application version, Python, OS, required and optional dependencies, the conversion engine (a live mini

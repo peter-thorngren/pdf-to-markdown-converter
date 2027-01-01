@@ -6,6 +6,7 @@ import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -104,6 +105,25 @@ def test_convert_file_dry_run(tmp_path: Path) -> None:
     assert not (tmp_path / "o").exists()
 
 
+def test_convert_file_dry_run_without_engine_or_log_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PDFMD_WRITE_LOG_FILE", "true")
+
+    def unavailable() -> None:
+        raise AssertionError("Dry runs must not require the conversion engine")
+
+    monkeypatch.setattr(cli, "require_primary_engine", unavailable)
+    out = tmp_path / "preview"
+    res = invoke(
+        "convert-file", "-i", str(FIX / "sample.pdf"), "-o", str(out), "--dry-run", "--json"
+    )
+    assert res.exit_code == 0
+    data = json.loads(res.stdout)
+    assert data["discovered"] == 1 and data["results"][0]["skipped_reason"] == "dry run"
+    assert not out.exists()
+
+
 def test_convert_file_verbose_and_ocr_flags(tmp_path: Path) -> None:
     res = invoke(
         "convert-file", "-i", str(FIX / "math.pdf"), "-o", str(tmp_path / "o"), "--verbose", "--ocr"
@@ -164,6 +184,25 @@ def test_health_network_without_auth() -> None:
     data = json.loads(invoke("health", "--network", "--json").stdout)
     net = next(c for c in data["checks"] if c["name"] == "Google Drive connectivity")
     assert net["status"] == "fail" and "auth login" in net["detail"]
+
+
+@pytest.mark.parametrize(
+    ("version", "status"),
+    [((3, 11), "fail"), ((3, 12), "ok"), ((3, 13), "ok"), ((3, 14), "fail"), ((3, 15), "fail")],
+)
+def test_health_python_support(
+    version: tuple[int, int], status: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pdfmd import health
+    from pdfmd.config import load_settings
+
+    monkeypatch.setattr(health, "sys", SimpleNamespace(version_info=version))
+    report = health.run_health(load_settings())
+    check = next(c for c in report.checks if c.name == "Python version")
+    assert check.status == status
+    if status == "fail":
+        assert "Python 3.12 or 3.13 required" in check.detail
+        assert not report.healthy
 
 
 def test_capabilities_truthful(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -349,6 +388,30 @@ def test_convert_drive_dry_run(fake_drive: FakeDrive, tmp_path: Path) -> None:
     res = invoke("convert", "-f", "ROOTFOLDER01", "-o", str(tmp_path / "o"), "--dry-run")
     assert res.exit_code == 0 and not (tmp_path / "o").exists()
     assert ("get_media", "FILE_A_0001") not in fake_drive.calls
+
+
+def test_convert_drive_dry_run_without_local_or_remote_writes(
+    fake_drive: FakeDrive, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PDFMD_WRITE_LOG_FILE", "true")
+    temp = tmp_path / "temporary"
+    monkeypatch.setenv("PDFMD_TEMP_DIR", str(temp))
+    out = tmp_path / "preview"
+    res = invoke(
+        "convert",
+        "-f",
+        "ROOTFOLDER01",
+        "-o",
+        str(out),
+        "--dry-run",
+        "--upload",
+        "--keep-pdfs",
+        "--json",
+    )
+    assert res.exit_code == 0
+    assert json.loads(res.stdout)["discovered"] == 1
+    assert not out.exists() and not temp.exists()
+    assert {method for method, _ in fake_drive.calls} <= {"get", "list"}
 
 
 def test_convert_drive_empty_folder(fake_drive: FakeDrive) -> None:
