@@ -125,6 +125,12 @@ def _text_layer(page: Any) -> str:
     return "\n\n".join(b.strip() for b in blocks if b.strip())
 
 
+def _unknown_characters(page: Any) -> int:
+    """Characters the font gives no text for; the text layer shows wrong letters instead."""
+    flags = pymupdf.TEXTFLAGS_TEXT & ~pymupdf.TEXT_CID_FOR_UNKNOWN_UNICODE
+    return corrupted_char_count(page.get_text("text", flags=flags))
+
+
 def _ocr_markdown(
     result: OcrResult, body: float, hyphenated: set[str], running: Running | None = None
 ) -> str:
@@ -279,6 +285,8 @@ def _convert(
         elif n in page_errors and md.strip():
             recovery[n] = RecoveryStatus.RECOVERED
 
+        for line, text in ocr.lines.get(n, []):
+            md = md.replace(line.converted, text, 1)
         bad = corrupted_char_count(md)
         if (
             method == ExtractionMethod.PRIMARY
@@ -293,7 +301,7 @@ def _convert(
                     if analysis.rotation
                     else without_running_lines(document.pages[n], document.running)
                 )
-            alt_bad = corrupted_char_count(alt_text)
+            alt_bad = max(corrupted_char_count(alt_text), _unknown_characters(doc[n - 1]))
             alt_cov = coverage(native, words(alt_text))
             if (
                 alt_text.strip()

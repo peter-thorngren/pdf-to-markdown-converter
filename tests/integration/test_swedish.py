@@ -86,12 +86,14 @@ def test_scan_with_tables_bullets_and_picture() -> None:
     assert "CYKELHANDBOK" not in convert_pdf(FIX / "workshop_scan.pdf", options).markdown
 
 
-@pytest.mark.ocr
-def test_line_without_readable_characters(tmp_path: Path) -> None:
+def _unreadable_font(path: Path) -> None:
+    """A page with a list, and one line in a font that maps no code to a character."""
     doc = pymupdf.open()
     page = doc.new_page()
-    page.insert_text((72, 100), "The workshop opens at eight every day.", fontsize=12)
-    page.insert_text((72, 140), "Check the brakes first", fontsize=12, fontname="tibo")
+    page.insert_text((72, 100), "The workshop opens at eight every day:", fontsize=12)
+    for i, item in enumerate(("pump the tyres", "oil the chain", "lock the store")):
+        page.insert_text((80, 120 + 16 * i), f"- {item}", fontsize=12)
+    page.insert_text((72, 190), "Check the brakes first", fontsize=12, fontname="tibo")
     font = next(f[0] for f in page.get_fonts(full=True) if f[4] == "tibo")
     unknown = "\n".join(f"<{code:02x}> <fffd>" for code in range(32, 127))
     cmap = doc.get_new_xref()
@@ -102,10 +104,28 @@ def test_line_without_readable_characters(tmp_path: Path) -> None:
         f"95 beginbfchar\n{unknown}\nendbfchar\nendcmap".encode(),
     )
     doc.xref_set_key(font, "ToUnicode", f"{cmap} 0 R")
-    doc.save(tmp_path / "font.pdf")
+    doc.save(path)
+
+
+@pytest.mark.ocr
+def test_line_without_readable_characters(tmp_path: Path) -> None:
+    _unreadable_font(tmp_path / "font.pdf")
     result = convert_pdf(tmp_path / "font.pdf", ConversionOptions(ocr=True, ocr_language="eng"))
     assert "Check the brakes first" in result.markdown and "\ufffd" not in result.markdown
     assert any("read by local OCR instead" in i.description for i in result.issues)
+    # Only the line was replaced; the structure of the page is still there.
+    assert result.pages[0].method == ExtractionMethod.PRIMARY
+    assert "- oil the chain\n- lock the store" in result.markdown
+
+
+def test_wrong_letters_of_the_text_layer_are_no_recovery(tmp_path: Path) -> None:
+    _unreadable_font(tmp_path / "font.pdf")
+    result = convert_pdf(tmp_path / "font.pdf")
+    assert result.pages[0].method == ExtractionMethod.PRIMARY
+    assert any(
+        i.category == IssueCategory.SPECIAL_CHARACTERS and i.severity == Severity.CRITICAL
+        for i in result.issues
+    )
 
 
 @pytest.mark.ocr
